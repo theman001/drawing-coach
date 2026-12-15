@@ -53,7 +53,10 @@ test('parseBackup validates and whitelists', () => {
     app: 'drawing-coach', version: 1, connections: [{ id: 'c1', provider: 'openai', name: 'n', model: 'm', apiKey: '', baseUrl: 'https://x', evil: 1 }],
     projects: [{ id: 'p1', name: 'P', done: { 1: true, 2: 'yes' }, __proto__x: 1 }],
     images: [{ id: 'i1', projectId: 'p1', step: 1, kind: 'ref', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }],
-    records: [{ id: 'r1', projectId: 'p1', step: 5, kind: 'varyScore', text: 't', imageIds: ['i1', 5], meta: { score: 8, x: 'drop' } }],
+    records: [
+      { id: 'r1', projectId: 'p1', step: 5, kind: 'varyScore', text: 't', prompt: 'P'.repeat(300_000), imageIds: ['i1', 5], meta: { score: 8, x: 'drop' } },
+      { id: 'r2', projectId: 'p1', step: 2, kind: 'dissect', text: 't', prompt: { evil: 1 } },
+    ],
     meta: [{ key: 'defaultConnectionId', value: 'c1' }, { key: 'other', value: 'x' }],
   }));
   assert.equal(ok.connections[0].evil, undefined);
@@ -61,6 +64,8 @@ test('parseBackup validates and whitelists', () => {
   assert.equal(ok.images[0].blob.type, 'image/png');
   assert.deepEqual(ok.records[0].imageIds, ['i1']);
   assert.deepEqual(ok.records[0].meta, { score: 8 });
+  assert.equal(ok.records[0].prompt.length, 200_000); // string, capped
+  assert.equal(ok.records[1].prompt, ''); // non-string → empty (no "다시 받기")
   assert.deepEqual(ok.meta, [{ key: 'defaultConnectionId', value: 'c1' }]);
 
   const bad = (patch) => () => parseBackup(JSON.stringify({ app: 'drawing-coach', version: 1, connections: [], projects: [{ id: 'p1' }], images: [], records: [], ...patch }));

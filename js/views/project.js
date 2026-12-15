@@ -47,6 +47,7 @@ export async function projectView([id, stepStr], ctx) {
 
   const status = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
   const view = h('div', { class: 'stack project-view' });
+  const recordList = h('div', { class: 'records' });
 
   /**
    * Save new uploads → ask the AI → store a record. On any failure the uploads are rolled back.
@@ -64,22 +65,41 @@ export async function projectView([id, stepStr], ctx) {
         !confirm(`"${conn.name}" (${conn.model}) 모델은 이미지를 못 읽을 수도 있어요 🙈\n그래도 보내 볼까요? 실패하면 이미지를 지원하는 모델로 바꿔 주세요.`)) {
       return false;
     }
-    const buttons = [...view.querySelectorAll('.ai-btn')];
+    const buttons = [...view.querySelectorAll('.ai-btn, .record-actions button')];
     buttons.forEach((b) => { b.disabled = true; });
     status.className = 'status busy';
     status.removeAttribute('role');
     const t0 = Date.now();
-    const tick = () => { status.textContent = `⏳ 코치가 ${sendsImages ? '그림을 들여다보는' : '생각하는'} 중… ${Math.round((Date.now() - t0) / 1000)}초 (최대 3분)`; };
+    let writing = false;
+    const tick = () => {
+      const s = Math.round((Date.now() - t0) / 1000);
+      status.textContent = writing ? `✍️ 코치가 답장을 쓰는 중… ${s}초` : `⏳ 코치가 ${sendsImages ? '그림을 들여다보는' : '생각하는'} 중… ${s}초 (최대 3분)`;
+    };
     tick();
     const timer = setInterval(tick, 1000);
+    // Temporary card at the top of the records. Partial replies are untrusted too: md() only,
+    // redrawn at most once per frame.
+    const liveText = h('div');
+    const live = h('article', { class: 'live-card', 'aria-busy': 'true' },
+      h('header', { class: 'record-head' }, h('span', { class: 'badge accent' }, '✍️ 코치가 쓰는 중…')), liveText);
+    let latest = '';
+    let queued = false;
+    const onDelta = (t) => {
+      latest = t;
+      if (!writing) { writing = true; tick(); }
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; liveText.replaceChildren(md(latest)); });
+    };
+    recordList.prepend(live);
     let saved = [];
     try {
       saved = files.length ? await saveImages(files, { projectId: id, step: n, kind: fileKind }) : [];
       const sent = [...existing, ...saved];
-      const reply = await callLLM(conn, { system: buildSystemPrompt(project, n), text, images: sent.map((i) => i.blob) });
+      const reply = await callLLM(conn, { system: buildSystemPrompt(project, n), text, images: sent.map((i) => i.blob) }, { onDelta });
       if (kind === 'varyScore') meta.score = parseScore(reply) ?? undefined;
       await put('records', {
-        id: uid(), projectId: id, step: n, kind, text: reply, imageIds: sent.map((i) => i.id), meta,
+        id: uid(), projectId: id, step: n, kind, text: reply, prompt: text, imageIds: sent.map((i) => i.id), meta,
         model: `${conn.name} · ${conn.model}`, createdAt: Date.now(),
       });
       await save();
@@ -87,6 +107,7 @@ export async function projectView([id, stepStr], ctx) {
       ctx.refresh();
       return true;
     } catch (e) {
+      live.remove(); // a half-written reply is never kept
       if (saved.length) await delMany('images', saved.map((i) => i.id));
       status.className = 'status error';
       status.setAttribute('role', 'alert');
@@ -297,6 +318,24 @@ export async function projectView([id, stepStr], ctx) {
   };
 
   // ---------- records ----------
+  /** Same user prompt + same images → a new record. The system prompt is today's (latest sheets). */
+  function retry(r) {
+    const imgs = (r.imageIds || []).map((x) => imgById.get(x));
+    if (imgs.some((i) => !i)) return toast('이 기록에 썼던 이미지가 지워져서 다시 받을 수 없어요 🧩 위에서 새로 요청해 주세요.', 'warn');
+    runAI({ kind: r.kind, text: r.prompt, existing: imgs, meta: { ...r.meta } });
+  }
+
+  /** Drop a record + the uploads made for it that no other record uses. References always stay. */
+  async function removeRecord(r) {
+    if (!confirm('이 AI 기록을 지울까요?\n이 기록에 올린 내 그림도 (다른 기록에서 안 쓰면) 함께 지워져요. 레퍼런스는 남아요.')) return;
+    const usedElsewhere = new Set(records.filter((x) => x.id !== r.id).flatMap((x) => x.imageIds || []));
+    const orphans = (r.imageIds || []).filter((x) => imgById.has(x) && imgById.get(x).kind !== 'ref' && !usedElsewhere.has(x));
+    await del('records', r.id);
+    if (orphans.length) await delMany('images', orphans);
+    toast(`기록을 지웠어요 🗑️${orphans.length ? ` (내 그림 ${orphans.length}장 포함)` : ''}`, 'success');
+    ctx.refresh();
+  }
+
   const recordCard = (r) => {
     const imgs = (r.imageIds || []).map((x) => imgById.get(x)).filter(Boolean);
     const score = r.meta?.score;
@@ -309,13 +348,17 @@ export async function projectView([id, stepStr], ctx) {
         r.model && h('span', { class: 'muted small' }, r.model)),
       imgs.length > 0 && h('div', { class: 'thumbs small' }, imgs.map((img) => thumb(img, img.kind === 'ref' ? '레퍼런스' : '내 그림'))),
       md(r.text),
-      r.kind === 'dissect' && h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: async () => {
-        await save({ styleSheet: r.text, done: { ...project.done, 2: true } });
-        toast('스타일 시트로 저장했어요! 위 편집창에서 다듬을 수 있어요 📐', 'success');
-        ctx.refresh();
-      } }, '📐 이 결과를 스타일 시트로 사용')));
+      h('div', { class: 'row record-actions' },
+        r.kind === 'dissect' && h('button', { type: 'button', class: 'btn', onclick: async () => {
+          await save({ styleSheet: r.text, done: { ...project.done, 2: true } });
+          toast('스타일 시트로 저장했어요! 위 편집창에서 다듬을 수 있어요 📐', 'success');
+          ctx.refresh();
+        } }, '📐 이 결과를 스타일 시트로 사용'),
+        r.prompt && h('button', { type: 'button', class: 'btn', onclick: () => retry(r) }, '🔁 다시 받기'),
+        h('button', { type: 'button', class: 'btn danger', onclick: () => removeRecord(r) }, '🗑️ 삭제')));
   };
   const stepRecs = recs.filter((r) => r.step === n);
+  recordList.append(...(stepRecs.length ? stepRecs.map(recordCard) : [h('p', { class: 'muted' }, '아직 기록이 없어요. 위에서 코치를 불러 보세요!')]));
   const avg = scored.length ? scored.reduce((s, r) => s + r.meta.score, 0) / scored.length : null;
   const records_ = section('🤖 이 단계의 AI 기록',
     n === 5 && h('p', { class: 'score-summary' }, avg == null
@@ -323,9 +366,7 @@ export async function projectView([id, stepStr], ctx) {
       : `평균 ${avg.toFixed(1)}점 · 7점 이상 ${stats.highScores}장 (채점 ${scored.length}번)`),
     n === 1
       ? h('p', { class: 'muted' }, '이 단계는 코치가 쉬는 시간이에요 ☕ 레퍼런스만 열심히 모아 주세요.')
-      : stepRecs.length
-        ? h('div', { class: 'records' }, stepRecs.map(recordCard))
-        : h('p', { class: 'muted' }, '아직 기록이 없어요. 위에서 코치를 불러 보세요!'));
+      : recordList);
 
   // ---------- header, stepper, guide, nav ----------
   const connSelect = h('select', { id: 'project-connection', 'aria-label': '이 프로젝트에서 쓸 AI 연결' },

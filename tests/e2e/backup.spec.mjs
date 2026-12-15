@@ -31,6 +31,7 @@ test('백업 내보내기 → 전체 초기화 → 불러오기 왕복', async (
   expect(JSON.stringify(plain.json)).not.toContain(KEY);
   expect(plain.json.images).toHaveLength(2);
   expect(plain.json.images[0].dataUrl).toMatch(/^data:image\/jpeg;base64,/);
+  expect(plain.json.records[0].prompt).toContain('분해해 줘'); // kept for "다시 받기"
 
   // export with keys (asks first)
   await page.check('#backup-include-keys');
@@ -64,6 +65,7 @@ test('백업 내보내기 → 전체 초기화 → 불러오기 왕복', async (
   await expect(page.locator('#style-sheet')).toHaveValue(/외곽선/);
   await expect(page.locator('.record')).toHaveCount(1);
   await expect(page.locator('.record .thumb')).toHaveCount(2);
+  await expect(page.locator('.record').getByRole('button', { name: /다시 받기/ })).toBeVisible();
   await page.goto('/#/settings');
   await expect(page.locator('.conn-name')).toHaveText('백업용 GPT');
   await expect(page.locator('.conn-key')).toHaveText('(없음)');
