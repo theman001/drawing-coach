@@ -2,8 +2,8 @@ import { expect, pickProvider, test } from './helpers.mjs';
 
 test('첫 접속 → 홈 → 설정 화면 → 연결 등록·수정·기본 지정·삭제', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('6단계로');
-  await expect(page.locator('.principles li')).toHaveCount(4);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('내 손의 것');
+  await expect(page.locator('.principle')).toHaveCount(3);
   await page.click('#start-cta'); // 연결이 없으면 설정으로
   await expect(page).toHaveURL(/#\/settings$/);
   await expect(page.getByRole('heading', { name: /어서 와요/ })).toBeVisible();

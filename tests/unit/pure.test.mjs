@@ -161,3 +161,12 @@ test('백업: 연습 그림 메타 검증 (길이 200자 제한·문자열만), 
   assert.throws(() => parseBackup(mk({ image: { dataUrl: 'data:image/png;base64,%%%깨짐' } })), /백업 파일을 읽을 수 없어요|data:image/);
   assert.throws(() => parseBackup(mk({ image: { dataUrl: 'data:image/png;base64,AAAAA' } })), /이미지 데이터가 깨져/);
 });
+
+test('nextFix: 코치 답장의 "다음에 고칠 것" 줄만 뽑고, 없으면 빈 문자열', async () => {
+  const { nextFix } = await import('../../js/views/projects.js');
+  assert.equal(nextFix('좋아요.\n\n다음에 고칠 것: 눈 간격을 넓혀요'), '눈 간격을 넓혀요');
+  assert.equal(nextFix('**다음에 고칠 것：** 외곽선을 굵게'), '외곽선을 굵게');
+  assert.equal(nextFix('<img onerror=x> 다음에 고칠 것: <b>a</b>'), '<b>a</b>'); // 글자 그대로 (렌더링은 텍스트 노드)
+  assert.equal(nextFix('고칠 것이 없어요'), '');
+  assert.equal(nextFix(undefined), '');
+});

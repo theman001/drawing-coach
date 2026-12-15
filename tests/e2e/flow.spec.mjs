@@ -10,7 +10,7 @@ test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률',
   const id = await createProject(page, '파스텔 동화풍', '내 캐릭터를 이 그림체로 그리기');
 
   // ---- 1. 수집 (transparent PNG goes in too)
-  await expect(page.locator('.guide-card h2')).toHaveText('📥 1. 수집');
+  await expect(page.locator('.step-pill[aria-current=step] .step-title')).toHaveText('수집');
   await expect(pill(page, 1)).not.toHaveClass(/done/);
   const refs = [...(await makeImages(page, 2)), ...(await makeImages(page, 1, { w: 3000, h: 2000, transparent: true }))];
   await page.setInputFiles('.dropzone input[type=file]', refs);
@@ -35,7 +35,7 @@ test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률',
   await expect(page.locator('#lightbox')).toBeHidden();
 
   // ---- 2. 해부
-  await page.getByRole('link', { name: '2. 해부 →' }).click();
+  await page.getByRole('link', { name: '2단계 해부로' }).click();
   await expect(page.locator('.choice input:checked')).toHaveCount(3);
   await page.getByRole('button', { name: /그림체 해부하기/ }).click();
   await expect(page.locator('.record')).toHaveCount(1);
@@ -48,7 +48,7 @@ test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률',
   await expect(pill(page, 2)).toHaveClass(/done/);
 
   // ---- 3. 모작
-  await page.getByRole('link', { name: '3. 모작 →' }).click();
+  await page.getByRole('link', { name: '3단계 모작으로' }).click();
   await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
   await page.fill('#copy-memo', '눈 각도가 어려웠어요');
   await page.getByRole('button', { name: /모작 피드백 받기/ }).click();
@@ -62,12 +62,12 @@ test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률',
   expect(sys3).toContain('굵은 외곽선, 파스텔 톤');
   expect(promptOf(calls.at(-1).body)).toContain('눈 각도가 어려웠어요');
   expect(imageParts(calls.at(-1).body)).toHaveLength(2);
-  await expect(page.locator('.done-state')).toContainText('모작 피드백 1장 / 권장 5장');
+  await expect(page.locator('.criteria')).toContainText('1 / 5'); // 권장 5장 중 1장
   await page.check('#step-done');
   await expect(pill(page, 3)).toHaveClass(/done/);
 
   // ---- 4. 드릴
-  await page.getByRole('link', { name: '4. 드릴 →' }).click();
+  await page.getByRole('link', { name: '4단계 드릴로' }).click();
   await page.getByRole('button', { name: /과제 받기/ }).click();
   await expect(page.locator('.record')).toHaveCount(1);
   expect(promptOf(calls.at(-1).body)).toContain('최근에 받은 피드백 1건');
@@ -78,7 +78,7 @@ test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률',
   expect(imageParts(calls.at(-1).body)).toHaveLength(2);
 
   // ---- 5. 변주
-  await page.getByRole('link', { name: '5. 변주 →' }).click();
+  await page.getByRole('link', { name: '5단계 변주로' }).click();
   await expect(page.locator('.score-summary')).toHaveText('아직 채점 기록이 없어요.');
   await page.fill('#vary-subject', '고양이');
   await page.getByRole('button', { name: /적용 규칙 받기/ }).click();
@@ -92,7 +92,7 @@ test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률',
   expect(promptOf(calls.at(-1).body)).toContain('외곽선 1.5배'); // the rules for this subject travel along
 
   // ---- 6. 자기화
-  await page.getByRole('link', { name: '6. 자기화 →' }).click();
+  await page.getByRole('link', { name: '6단계 자기화로' }).click();
   await page.getByRole('button', { name: /2단계 시트 불러오기/ }).click();
   await expect(page.locator('#my-sheet')).toHaveValue(/외곽선은 안쪽 선보다/);
   await page.fill('#my-sheet', `${await page.inputValue('#my-sheet')}\n| 눈 | 얼굴 폭의 1/4 |`);

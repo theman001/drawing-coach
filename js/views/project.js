@@ -1,18 +1,21 @@
 import { byProject, del, delMany, get, getAll, getMeta, put, resolveConnection } from '../db.js';
+import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, generateImage } from '../llm.js';
 import { md } from '../markdown.js';
 import { buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROMPTS, STEPS, stepOf } from '../steps.js';
-import { filePicker, fmtDate, h, section, toast, uid } from '../ui.js';
-import { firstOpenStep } from './projects.js';
+import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
+import { firstOpenStep, nextFix } from './projects.js';
 
+// 받침이 있으면(ㄹ 제외) '으로', 아니면 '로'
+const toward = (w) => { const k = (w.charCodeAt(w.length - 1) - 0xac00) % 28; return k && k !== 8 ? '으로' : '로'; };
 const byNewest = (a, b) => b.createdAt - a.createdAt;
 const byOldest = (a, b) => a.createdAt - b.createdAt;
 
 export async function projectView([id, stepStr], ctx) {
   const project = await get('projects', id);
   if (!project) {
-    return section('프로젝트를 찾을 수 없어요 🤷', h('p', {}, '지워졌거나 주소가 바뀐 것 같아요.'), h('a', { href: '#/projects', class: 'btn' }, '← 프로젝트 목록'));
+    return section('프로젝트를 찾을 수 없어요', h('p', {}, '지워졌거나 주소가 바뀐 것 같아요.'), h('a', { href: '#/projects', class: 'btn' }, icon('arrow-left', { size: 18 }), '작업대로'));
   }
   if (!stepStr) {
     location.replace(`#/project/${id}/${firstOpenStep(project)?.n ?? 1}`);
@@ -60,12 +63,12 @@ export async function projectView([id, stepStr], ctx) {
     const conn = await resolveConnection(project);
     if (!conn) {
       statusEl.className = 'status error';
-      statusEl.replaceChildren('먼저 AI 연결을 등록해 주세요 ⚙️ ', h('a', { href: '#/settings' }, '설정으로 가기'));
+      statusEl.replaceChildren('먼저 AI 코치를 연결해 주세요. ', h('a', { href: '#/settings' }, 'AI 코치 연결로 가기'));
       return false;
     }
     if (draw && !conn.imageModel) {
       statusEl.className = 'status error';
-      statusEl.replaceChildren('이 연결에는 이미지 생성 모델이 없어요 🎨 ', h('a', { href: '#/settings' }, '설정에서 골라 주세요'));
+      statusEl.replaceChildren('이 연결에는 이미지 생성 모델이 없어요. ', h('a', { href: '#/settings' }, '설정에서 골라 주세요'));
       return false;
     }
     const sendsImages = files.length + existing.length > 0;
@@ -79,8 +82,8 @@ export async function projectView([id, stepStr], ctx) {
     const tick = () => {
       const s = Math.round((Date.now() - t0) / 1000);
       statusEl.textContent = draw
-        ? (painting ? `🎨 그림을 그리는 중… ${s}초 (최대 3분)` : `🧠 코치가 그릴 장면을 구상하는 중… ${s}초`)
-        : writing ? `✍️ 코치가 답장을 쓰는 중… ${s}초` : `⏳ 코치가 ${sendsImages ? '그림을 들여다보는' : '생각하는'} 중… ${s}초 (최대 3분)`;
+        ? (painting ? `그림을 그리는 중… ${s}초 (최대 3분)` : `코치가 그릴 장면을 구상하는 중… ${s}초`)
+        : writing ? `코치가 답장을 쓰는 중… ${s}초` : `코치가 ${sendsImages ? '그림을 들여다보는' : '생각하는'} 중… ${s}초 (최대 3분)`;
     };
     tick();
     const timer = setInterval(tick, 1000);
@@ -88,7 +91,7 @@ export async function projectView([id, stepStr], ctx) {
     // redrawn at most once per frame.
     const liveText = h('div');
     const live = h('article', { class: 'live-card', 'aria-busy': 'true' },
-      h('header', { class: 'record-head' }, h('span', { class: 'badge accent' }, '✍️ 코치가 쓰는 중…')), liveText);
+      h('header', { class: 'record-head' }, h('span', { class: 'badge accent' }, '코치가 쓰는 중…')), liveText);
     let latest = '';
     let queued = false;
     const onDelta = (t) => {
@@ -121,7 +124,7 @@ export async function projectView([id, stepStr], ctx) {
         id: uid(), projectId: id, step: n, kind, text: reply, prompt: text, imageIds: sent.map((i) => i.id), meta,
         model: `${conn.name} · ${conn.model}${draw ? ` / ${conn.imageModel}` : ''}`, createdAt: Date.now(),
       });
-      toast(draw ? '연습 그림이 도착했어요 🎨' : '코치의 답장이 도착했어요 ✉️', 'success');
+      toast(draw ? '연습 그림이 도착했어요' : '코치의 답장이 도착했어요', 'success');
       ctx.refresh();
       return true;
     } catch (e) {
@@ -140,9 +143,9 @@ export async function projectView([id, stepStr], ctx) {
   const aiBtn = (label, onclick) => h('button', { type: 'button', class: 'btn primary ai-btn', onclick }, label);
   const field = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
   const memoBox = (id, placeholder = '헷갈렸던 점, 의도한 점 등 (선택)') => h('textarea', { id, rows: 2, maxlength: 2000, placeholder });
-  const needRefs = () => h('p', { class: 'empty' }, '먼저 ', h('a', { href: `#/project/${id}/1` }, '1단계에서 레퍼런스'), '를 올려 주세요 📥');
+  const needRefs = () => h('p', { class: 'empty' }, '먼저 ', h('a', { href: `#/project/${id}/1` }, '1단계에서 레퍼런스'), '를 올려 주세요.');
   const sheetWarning = () => !project.styleSheet?.trim() &&
-    h('p', { class: 'hint warn' }, '⚠️ 아직 스타일 시트가 없어서 코치가 기준 없이 봐요. ', h('a', { href: `#/project/${id}/2` }, '2단계에서 저장'), '하는 걸 추천해요.');
+    h('p', { class: 'hint warn' }, '아직 스타일 시트가 없어서 코치가 기준 없이 봐요. ', h('a', { href: `#/project/${id}/2` }, '2단계에서 저장'), '하는 걸 추천해요.');
 
   /** Selectable reference tiles (checkbox or radio). */
   function refChooser({ type, name, max = 0, preselect = 1 }) {
@@ -168,11 +171,11 @@ export async function projectView([id, stepStr], ctx) {
         onChange: async (files) => {
           if (!files.length) return;
           status.className = 'status busy';
-          status.textContent = `🖼️ ${files.length}장 정리하는 중…`;
+          status.textContent = `${files.length}장 정리하는 중…`;
           try {
             await saveImages(files, { projectId: id, step: 1, kind: 'ref' });
             await save({ done: { ...project.done, 1: true } });
-            toast(`레퍼런스 ${files.length}장 추가! 📌`, 'success');
+            toast(`레퍼런스 ${files.length}장 추가!`, 'success');
             ctx.refresh();
           } catch (e) {
             status.className = 'status error';
@@ -195,14 +198,14 @@ export async function projectView([id, stepStr], ctx) {
                   await del('images', img.id);
                   await save();
                   ctx.refresh();
-                } }, '✕'))))
+                } }, icon('close', { size: 16 })))))
             : h('p', { class: 'muted' }, 'Procreate에서 PNG/JPEG로 내보낸 그림도 그대로 올리면 돼요. 큰 그림은 자동으로 줄여서 저장해요.')),
         section('학습 목표와 그림체 설명 (선택)',
           field('학습 목표', goal),
           field('그림체 설명', desc),
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: async () => {
             await save({ goal: goal.value.trim(), styleDesc: desc.value.trim() });
-            toast('저장했어요. 코치가 참고할게요 📝', 'success');
+            toast('저장했어요. 코치가 참고할게요.', 'success');
           } }, '저장'))),
       ];
     },
@@ -214,7 +217,7 @@ export async function projectView([id, stepStr], ctx) {
       return [
         section('분석할 레퍼런스 고르기 (최대 8장)',
           chooser.el,
-          h('div', { class: 'row' }, aiBtn('🔬 그림체 해부하기', () => {
+          h('div', { class: 'row' }, aiBtn('그림체 해부하기', () => {
             const picked = chooser.selected();
             if (!picked.length) return toast('분석할 레퍼런스를 1장 이상 골라 주세요.', 'warn');
             runAI({ kind: 'dissect', text: PROMPTS.dissect({ count: picked.length }), existing: picked });
@@ -225,7 +228,7 @@ export async function projectView([id, stepStr], ctx) {
           sheet,
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: async () => {
             await save({ styleSheet: sheet.value.trim(), done: { ...project.done, 2: !!sheet.value.trim() } });
-            toast(sheet.value.trim() ? '스타일 시트를 저장했어요 📐' : '스타일 시트를 비웠어요.', 'success');
+            toast(sheet.value.trim() ? '스타일 시트를 저장했어요.' : '스타일 시트를 비웠어요.', 'success');
             ctx.refresh();
           } }, '스타일 시트 저장'))),
       ];
@@ -238,10 +241,11 @@ export async function projectView([id, stepStr], ctx) {
       const memo = memoBox('copy-memo');
       return [section('모작 피드백 받기',
         sheetWarning(),
-        h('h3', {}, '① 원본 고르기'), chooser.el,
-        h('h3', {}, '② 내 모작 올리기'), picker.el,
+        h('div', { class: 'pair' },
+          h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '① 원본 고르기')), chooser.el),
+          h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '② 내 모작 올리기')), picker.el)),
         field('③ 메모 (선택)', memo),
-        h('div', { class: 'row' }, aiBtn('✍️ 모작 피드백 받기', () => {
+        h('div', { class: 'row' }, aiBtn('모작 피드백 받기', () => {
           const [original] = chooser.selected();
           if (!original) return toast('원본을 골라 주세요.', 'warn');
           if (!picker.files.length) return toast('내 모작 이미지를 올려 주세요.', 'warn');
@@ -262,7 +266,7 @@ export async function projectView([id, stepStr], ctx) {
           h('p', { class: 'muted' }, feedback.length
             ? `최근 피드백 ${feedback.length}건에서 반복되는 약점을 찾아 20분짜리 과제 3개를 만들어요.`
             : '아직 피드백이 없어요. 스타일 시트를 바탕으로 기초 과제를 만들어 줄게요. (3단계 피드백을 먼저 받으면 더 정확해요!)'),
-          h('div', { class: 'row' }, aiBtn('🏋️ 과제 받기', () =>
+          h('div', { class: 'row' }, aiBtn('과제 받기', () =>
             runAI({ kind: 'drillAssign', text: PROMPTS.drillAssign({ feedback: feedback.map((r) => r.text) }) })))),
         section('② 과제 결과 확인',
           latest
@@ -270,7 +274,7 @@ export async function projectView([id, stepStr], ctx) {
             : h('p', { class: 'hint' }, '먼저 위에서 과제를 받아 주세요.'),
           picker.el,
           field('메모 (선택)', memo),
-          h('div', { class: 'row' }, aiBtn('🔎 결과 확인 받기', () => {
+          h('div', { class: 'row' }, aiBtn('결과 확인 받기', () => {
             if (!latest) return toast('먼저 과제를 받아 주세요.', 'warn');
             if (!picker.files.length) return toast('과제 결과 이미지를 1장 이상 올려 주세요.', 'warn');
             runAI({ kind: 'drillCheck', text: PROMPTS.drillCheck({ assignment: latest.text, memo: memo.value, count: picker.files.length }), files: picker.files, fileKind: 'drill', meta: { assignmentId: latest.id } });
@@ -280,7 +284,7 @@ export async function projectView([id, stepStr], ctx) {
           sheetWarning(),
           h('p', { class: 'muted' }, '내 약점을 겨냥해 따라 그릴 재료를, 스타일 시트의 그림체로 한 장 만들어 줘요. 누를 때만 만들고, 이미지 모델 요금이 따로 들 수 있어요.'),
           field('집중할 약점 (선택)', focus),
-          h('div', { class: 'row' }, aiBtn('🖼 연습 그림 만들기', () => {
+          h('div', { class: 'row' }, aiBtn('연습 그림 만들기', () => {
             const f = focus.value.trim();
             runAI({
               kind: 'practiceImage', draw: true, meta: f ? { focus: f } : {},
@@ -299,11 +303,11 @@ export async function projectView([id, stepStr], ctx) {
       return [section('새 대상에 그림체 입히기',
         sheetWarning(),
         field('그릴 대상', subject),
-        h('div', { class: 'row' }, aiBtn('🎭 적용 규칙 받기', () => {
+        h('div', { class: 'row' }, aiBtn('적용 규칙 받기', () => {
           const s = needSubject();
           if (s) runAI({ kind: 'varyRules', text: PROMPTS.varyRules({ subject: s }), meta: { subject: s } });
         }),
-        aiBtn('🖼 소재 그림 만들기', () => {
+        aiBtn('소재 그림 만들기', () => {
           const s = needSubject();
           if (!s) return;
           const rules = ofKind('varyRules').find((r) => r.meta?.subject === s)?.text;
@@ -312,7 +316,7 @@ export async function projectView([id, stepStr], ctx) {
         h('h3', {}, '그린 다음엔 채점!'),
         picker.el,
         field('메모 (선택)', memo),
-        h('div', { class: 'row' }, aiBtn('💯 일치도 채점 받기', () => {
+        h('div', { class: 'row' }, aiBtn('일치도 채점 받기', () => {
           const s = needSubject();
           if (!s) return;
           if (!picker.files.length) return toast('그린 결과 이미지를 올려 주세요.', 'warn');
@@ -334,16 +338,16 @@ export async function projectView([id, stepStr], ctx) {
               if (!project.styleSheet?.trim()) return toast('2단계 스타일 시트가 아직 없어요.', 'warn');
               if (sheet.value.trim() && !confirm('지금 적힌 내용을 2단계 시트로 바꿀까요?')) return;
               sheet.value = project.styleSheet;
-              toast('2단계 시트를 불러왔어요. 고쳐 쓰고 저장해 주세요 ✏️');
-            } }, '📋 2단계 시트 불러오기'),
+              toast('2단계 시트를 불러왔어요. 고쳐 쓰고 저장해 주세요.');
+            } }, '2단계 시트 불러오기'),
             h('button', { type: 'button', class: 'btn primary', onclick: async () => {
               await save({ mySheet: sheet.value.trim() });
-              toast('내 스타일 시트를 저장했어요 🌱', 'success');
+              toast('내 스타일 시트를 저장했어요.', 'success');
             } }, '내 시트 저장'))),
         section('일관성 체크',
           picker.el,
           field('메모 (선택)', memo),
-          h('div', { class: 'row' }, aiBtn('🌱 일관성 체크 받기', async () => {
+          h('div', { class: 'row' }, aiBtn('일관성 체크 받기', async () => {
             if (sheet.value.trim() !== (project.mySheet || '')) await save({ mySheet: sheet.value.trim() });
             if (!project.mySheet) return toast('내 스타일 시트를 먼저 적고 저장해 주세요.', 'warn');
             if (picker.files.length < 2) return toast('새 그림을 2~4장 올려 주세요.', 'warn');
@@ -359,7 +363,7 @@ export async function projectView([id, stepStr], ctx) {
   function retry(r) {
     if (r.kind === 'practiceImage') return runAI({ kind: r.kind, text: r.prompt, draw: true, meta: { ...r.meta } });
     const imgs = (r.imageIds || []).map((x) => imgById.get(x));
-    if (imgs.some((i) => !i)) return toast('이 기록에 썼던 이미지가 지워져서 다시 받을 수 없어요 🧩 위에서 새로 요청해 주세요.', 'warn');
+    if (imgs.some((i) => !i)) return toast('이 기록에 썼던 이미지가 지워져서 다시 받을 수 없어요. 위에서 새로 요청해 주세요.', 'warn');
     runAI({ kind: r.kind, text: r.prompt, existing: imgs, meta: { ...r.meta } });
   }
 
@@ -370,97 +374,126 @@ export async function projectView([id, stepStr], ctx) {
     const orphans = (r.imageIds || []).filter((x) => imgById.has(x) && imgById.get(x).kind !== 'ref' && !usedElsewhere.has(x));
     await del('records', r.id);
     if (orphans.length) await delMany('images', orphans);
-    toast(`기록을 지웠어요 🗑️${orphans.length ? ` (내 그림 ${orphans.length}장 포함)` : ''}`, 'success');
+    toast(`기록을 지웠어요${orphans.length ? ` (내 그림 ${orphans.length}장 포함)` : ''}`, 'success');
     ctx.refresh();
   }
+
+  // 제목이 "## …"로 나뉜 답장(적용 규칙, 일관성 체크)은 색 상자로. 인식 못 하면 그냥 마크다운이다.
+  const TONES = [[/핵심|중요/, 'blue'], [/실수|흔들/, 'warn'], [/잘 지킨/, 'ok'], [/의식/, 'marker']];
+  function body(r) {
+    if (r.kind !== 'varyRules' && r.kind !== 'ownCheck') return md(r.kind === 'copyFeedback' && nextFix(r.text) ? r.text.replace(/^.*다음에 고칠 것\s*[:：].*$/m, '') : r.text);
+    const [intro, ...parts] = r.text.split(/^#{2,4}[ \t]+/m);
+    const boxes = parts.map((x) => { const [title, ...rest] = x.split('\n'); const tone = TONES.find(([re]) => re.test(title))?.[1]; return tone && { title: title.trim(), tone, text: rest.join('\n').trim() }; });
+    if (!boxes.length || boxes.some((x) => !x)) return md(r.text);
+    return [intro.trim() && md(intro), h('div', { class: 'rule-boxes' }, boxes.map((x) => h('section', { class: `rule-box ${x.tone}` }, h('h4', {}, x.title), md(x.text))))];
+  }
+  const numOf = (r) => ofKind(r.kind).length - ofKind(r.kind).indexOf(r); // 만든 순서 번호 (#1이 가장 오래된 것)
 
   const recordCard = (r) => {
     const imgs = (r.imageIds || []).map((x) => imgById.get(x)).filter(Boolean);
     const score = r.meta?.score;
+    const fix = r.kind === 'copyFeedback' && nextFix(r.text);
     return h('article', { class: 'record', 'data-kind': r.kind },
       h('header', { class: 'record-head' },
-        h('span', { class: 'badge' }, KIND_LABEL[r.kind] || r.kind),
-        r.kind === 'practiceImage' && h('span', { class: 'badge accent' }, 'AI 생성'),
+        h('span', { class: 'badge accent' }, KIND_LABEL[r.kind] || r.kind, FEEDBACK_KINDS.includes(r.kind) && ` #${numOf(r)}`),
+        r.kind === 'practiceImage' && h('span', { class: 'badge' }, 'AI 생성'),
         r.meta?.subject && h('span', { class: 'badge soft' }, r.meta.subject),
         r.meta?.focus && h('span', { class: 'badge soft' }, r.meta.focus),
         r.kind === 'varyScore' && h('span', { class: `badge ${Number.isFinite(score) ? (score >= 7 ? 'ok' : 'accent') : 'soft'}` }, Number.isFinite(score) ? `${score}/10` : '점수 못 읽음'),
         h('time', { class: 'muted small' }, fmtDate(r.createdAt)),
         r.model && h('span', { class: 'muted small' }, r.model)),
       imgs.length > 0 && h('div', { class: 'thumbs small' }, imgs.map((img) => thumb(img, img.kind === 'ref' ? '레퍼런스' : img.kind === 'gen' ? 'AI가 만든 연습 그림' : '내 그림'))),
+      r.kind === 'varyScore' && Number.isFinite(score) && h('p', { class: 'score-big' }, h('strong', {}, score), h('span', {}, '/ 10')),
       r.kind === 'practiceImage'
         ? [h('p', { class: 'muted small' }, 'AI가 만든 그림이에요. 따라 그리는 재료로만 쓰고, 그림체는 레퍼런스와 스타일 시트를 기준으로 봐요.'),
            h('details', { class: 'brief' }, h('summary', {}, '이미지 지시문 보기'), md(r.text))]
-        : md(r.text),
+        : body(r),
+      fix && h('div', { class: 'fix-band' }, h('strong', {}, '다음에 고칠 것'), h('span', { class: 'hl' }, fix)),
       h('div', { class: 'row record-actions' },
         r.kind === 'dissect' && h('button', { type: 'button', class: 'btn', onclick: async () => {
           await save({ styleSheet: r.text, done: { ...project.done, 2: true } });
-          toast('스타일 시트로 저장했어요! 위 편집창에서 다듬을 수 있어요 📐', 'success');
+          toast('스타일 시트로 저장했어요! 위 편집창에서 다듬을 수 있어요.', 'success');
           ctx.refresh();
-        } }, '📐 이 결과를 스타일 시트로 사용'),
-        r.prompt && h('button', { type: 'button', class: 'btn', onclick: () => retry(r) }, r.kind === 'practiceImage' ? '🔁 다시 만들기' : '🔁 다시 받기'),
-        h('button', { type: 'button', class: 'btn danger', onclick: () => removeRecord(r) }, '🗑️ 삭제')));
+        } }, '이 결과를 스타일 시트로 사용'),
+        r.prompt && h('button', { type: 'button', class: 'btn', onclick: () => retry(r) }, r.kind === 'practiceImage' ? '다시 만들기' : '다시 받기'),
+        h('button', { type: 'button', class: 'btn danger', onclick: () => removeRecord(r) }, '삭제')));
   };
+  // 같은 종류의 피드백은 가장 최근 것만 펼치고 나머지는 한 줄로 접는다.
+  const pastRow = (r) => h('details', { class: 'past' },
+    h('summary', {}, h('span', { class: 'num' }, `#${numOf(r)}`), h('span', { class: 'grow' }, nextFix(r.text) ? `다음에 고칠 것: ${nextFix(r.text)}` : KIND_LABEL[r.kind]), h('time', {}, fmtShort(r.createdAt))),
+    recordCard(r));
   const stepRecs = recs.filter((r) => r.step === n);
-  recordList.append(...(stepRecs.length ? stepRecs.map(recordCard) : [h('p', { class: 'muted' }, '아직 기록이 없어요. 위에서 코치를 불러 보세요!')]));
+  const seen = new Set();
+  recordList.append(...(stepRecs.length
+    ? stepRecs.map((r) => { const old = FEEDBACK_KINDS.includes(r.kind) && seen.has(r.kind); seen.add(r.kind); return old ? pastRow(r) : recordCard(r); })
+    : [h('p', { class: 'muted' }, '아직 기록이 없어요. 위에서 코치를 불러 보세요!')]));
   const avg = scored.length ? scored.reduce((s, r) => s + r.meta.score, 0) / scored.length : null;
-  const records_ = section('🤖 이 단계의 AI 기록',
+  const records_ = section('이 단계의 AI 기록',
     n === 5 && h('p', { class: 'score-summary' }, avg == null
       ? '아직 채점 기록이 없어요.'
       : `평균 ${avg.toFixed(1)}점 · 7점 이상 ${stats.highScores}장 (채점 ${scored.length}번)`),
     n === 1
-      ? h('p', { class: 'muted' }, '이 단계는 코치가 쉬는 시간이에요 ☕ 레퍼런스만 열심히 모아 주세요.')
+      ? h('p', { class: 'muted' }, '이 단계는 코치가 쉬는 시간이에요. 레퍼런스만 열심히 모아 주세요.')
       : recordList);
 
-  // ---------- header, stepper, guide, nav ----------
+  // ---------- 프로젝트 바, 스테퍼, 코치 노트, 이동 ----------
   const connSelect = h('select', { id: 'project-connection', 'aria-label': '이 프로젝트에서 쓸 AI 연결' },
     h('option', { value: '' }, `기본 연결${conns.find((c) => c.id === defaultId) ? ` (${conns.find((c) => c.id === defaultId).name})` : ''}`),
     conns.map((c) => h('option', { value: c.id }, `${c.name} · ${c.model}`)));
   connSelect.value = conns.some((c) => c.id === project.connectionId) ? project.connectionId : '';
   connSelect.addEventListener('change', async () => {
     await save({ connectionId: connSelect.value || null });
-    toast('이 프로젝트의 AI 연결을 바꿨어요 🔌', 'success');
+    toast('이 프로젝트의 AI 연결을 바꿨어요.', 'success');
   });
 
-  const stepper = h('ol', { class: 'stepper' }, STEPS.map((s) => h('li', {},
-    h('a', { href: `#/project/${id}/${s.n}`, class: `step-pill${project.done[s.n] ? ' done' : ''}`, 'aria-current': s.n === n ? 'step' : null },
-      h('span', { class: 'step-num', 'aria-hidden': 'true' }, project.done[s.n] ? '✓' : s.n),
-      h('span', { class: 'step-title' }, s.title, project.done[s.n] && h('span', { class: 'visually-hidden' }, ' (완료)')),
-      project.done[s.n] && h('span', { class: 'step-badge', 'aria-hidden': 'true' }, '완료')))));
+  const stepper = h('ol', { class: 'stepper' }, STEPS.map((s) => {
+    const done = !!project.done[s.n];
+    return h('li', {},
+      h('a', { href: `#/project/${id}/${s.n}`, class: `step-pill${done ? ' done' : ''}`, 'aria-current': s.n === n ? 'step' : null },
+        h('span', { class: 'step-num', 'aria-hidden': 'true' }, done ? icon('check', { size: 16 }) : s.n),
+        h('span', { class: 'step-text' },
+          h('span', { class: 'step-state' }, done ? '완료' : s.n === n ? '진행 중' : '대기'),
+          h('span', { class: 'step-title' }, s.title))));
+  }));
 
   const doneToggle = h('input', { type: 'checkbox', id: 'step-done', checked: !!project.done[n] });
   doneToggle.addEventListener('change', async () => {
     await save({ done: { ...project.done, [n]: doneToggle.checked } });
-    toast(doneToggle.checked ? `${n}단계 완료! 수고했어요 🎉` : `${n}단계를 다시 진행 중으로 바꿨어요.`, 'success');
+    toast(doneToggle.checked ? `${n}단계 완료! 수고했어요.` : `${n}단계를 다시 진행 중으로 바꿨어요.`, 'success');
     ctx.refresh();
   });
 
-  const guide = h('section', { class: 'card guide-card' },
-    h('h2', {}, `${step.emoji} ${n}. ${step.title}`),
-    h('dl', { class: 'guide' },
-      h('dt', {}, '목표'), h('dd', {}, step.goal),
-      h('dt', {}, '할 일'), h('dd', {}, h('ul', {}, step.todo.map((t) => h('li', {}, t)))),
-      h('dt', {}, '완료 기준'), h('dd', {}, step.criteria)),
-    step.auto
-      ? h('p', { class: `done-state ${project.done[n] ? 'ok' : ''}` }, project.done[n] ? '✅ 완료됐어요!' : '⬜ 아직이에요. 기준을 채우면 자동으로 체크돼요.')
-      : h('div', { class: 'done-state' },
-          h('label', { class: 'check' }, doneToggle, h('span', {}, '이 단계 완료!')),
-          step.recommend && h('span', { class: 'muted small' }, step.recommend(stats))));
+  const [have, want] = step.meter ? step.meter(stats) : [];
+  const coachNote = h('section', { class: 'card coach-note', 'aria-label': '코치 노트' },
+    h('span', { class: 'mono-label' }, `코치 노트 · STEP 0${n}`),
+    h('h2', {}, step.goal),
+    h('ol', {}, step.todo.map((t) => h('li', {}, t))),
+    h('div', { class: 'criteria' },
+      h('div', { class: 'criteria-head' }, h('span', {}, '완료 기준'), want && h('span', { class: 'mono' }, `${have} / ${want}`)),
+      want && h('div', { class: 'segs', role: 'img', 'aria-label': `권장 ${want} 중 ${have}` }, Array.from({ length: want }, (_, i) => h('span', { class: i < have ? 'on' : '' }))),
+      h('p', {}, step.criteria),
+      step.auto
+        ? (project.done[n]
+          ? h('p', { class: 'ok-line' }, icon('check', { size: 16 }), '완료됐어요!')
+          : h('p', {}, '아직이에요. 기준을 채우면 자동으로 체크돼요.'))
+        : [h('label', { class: 'check' }, doneToggle, h('span', {}, '이 단계 완료로 표시')), step.recommend && !step.meter && h('p', { class: 'small muted' }, step.recommend(stats))]));
 
   const prev = stepOf(n - 1);
   const next = stepOf(n + 1);
   const nav = h('nav', { class: 'step-nav', 'aria-label': '단계 이동' },
-    prev ? h('a', { class: 'btn ghost', href: `#/project/${id}/${prev.n}` }, `← ${prev.n}. ${prev.title}`) : h('span'),
-    next ? h('a', { class: 'btn', href: `#/project/${id}/${next.n}` }, `${next.n}. ${next.title} →`) : h('a', { class: 'btn ghost', href: '#/projects' }, '프로젝트 목록 →'));
+    prev ? h('a', { class: 'btn ghost', href: `#/project/${id}/${prev.n}` }, icon('arrow-left', { size: 18 }), `${prev.n}단계 ${prev.title}`) : h('span'),
+    next ? h('a', { class: 'btn primary', href: `#/project/${id}/${next.n}` }, `${next.n}단계 ${next.title}${toward(next.title)}`, icon('arrow-right', { size: 18 })) : h('a', { class: 'btn dark', href: '#/projects' }, '작업대로 돌아가기'));
 
   view.append(
-    h('div', { class: 'project-head' },
-      h('a', { href: '#/projects', class: 'back' }, '← 프로젝트'),
-      h('h1', {}, project.name),
+    h('div', { class: 'project-bar' },
+      h('div', {}, h('a', { href: '#/projects', class: 'back' }, icon('arrow-left', { size: 16 }), '작업대'), h('h1', {}, project.name)),
       conns.length
-        ? h('label', { class: 'conn-pick' }, h('span', { class: 'muted small' }, 'AI 연결'), connSelect)
-        : h('a', { href: '#/settings', class: 'btn small' }, '⚙️ AI 연결 등록하기')),
-    h('div', { class: 'learn' },
-      h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, stepper),
-      h('div', { class: 'stack learn-main' }, guide, ...WORK[step.key](), records_, nav)));
+        ? h('label', { class: 'conn-pick' }, h('span', { class: 'muted small' }, 'AI 코치'), connSelect)
+        : h('a', { href: '#/settings', class: 'btn small' }, 'AI 코치 연결하기')),
+    h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, stepper),
+    h('div', { class: 'step-layout' },
+      h('div', { class: 'step-main' }, ...WORK[step.key](), records_),
+      h('aside', { class: 'step-aside' }, coachNote)),
+    nav);
   return view;
 }

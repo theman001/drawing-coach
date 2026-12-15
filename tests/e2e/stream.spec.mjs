@@ -77,7 +77,7 @@ test('가짜 서버: 답장이 끝나기 전에 부분 텍스트가 임시 카�
       badge: live?.querySelector('.badge')?.textContent,
       status: !!document.querySelector('.status.busy')?.textContent.includes('답장을 쓰는 중'),
     };
-  }), { intervals: [30] }).toEqual({ partial: true, badge: '✍️ 코치가 쓰는 중…', status: true });
+  }), { intervals: [30] }).toEqual({ partial: true, badge: '코치가 쓰는 중…', status: true });
 
   await expect(page.locator('.record')).toHaveCount(1, { timeout: 10_000 });
   await expect(page.locator('.live-card')).toHaveCount(0);

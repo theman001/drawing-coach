@@ -8,44 +8,46 @@ export const COACH_PRINCIPLES = `너는 그림체 학습을 돕는 드로잉 코
 - 해부학 지적 중 확신이 낮은 것은 문장 끝에 "(확인 필요)"를 붙인다.
 - 답변은 한국어 마크다운으로 쓴다. 제목, 굵게, 목록, 표, 인용, 코드만 쓰고 링크·이미지·HTML은 쓰지 않는다.`;
 
-/** 홈 화면에 보여 주는 코치 원칙 요약 (위 COACH_PRINCIPLES와 같은 내용을 사람 말로). */
+/** 홈 화면에 보여 주는 코치 원칙 요약: [아이콘 이름(js/icons.js), 제목, 본문]. 위 COACH_PRINCIPLES를 사람 말로 옮겼다. */
 export const COACH_RULES = [
-  ['대신 그려 주지 않아요', '관찰 포인트와 고치는 방법만 알려 줘요. 손은 내가 움직여요.'],
-  ['한 번에 1~2개만', '효과가 가장 큰 것부터 짚어요. 한꺼번에 다 고치려 하지 않아요.'],
-  ['칭찬은 짧게, 한 문장', '잘한 점은 가볍게 짚고, 다음에 고칠 것에 집중해요.'],
-  ['확신이 낮으면 솔직하게', '해부학 지적이 불확실하면 "(확인 필요)"라고 적어요.'],
+  ['pencil-off', '대신 그리지 않아요', '관찰 포인트와 고치는 방법만 알려 줘요. 손은 내가 움직여요.'],
+  ['target', '한 번에 1~2개만', '효과가 가장 큰 것부터 짚고, 칭찬은 한 문장으로 짧게 해요. 확신이 낮은 지적엔 "(확인 필요)"를 붙여요.'],
+  ['lock', '데이터는 내 기기에', '그림과 기록은 이 브라우저에만 저장돼요. AI 호출은 내 키로 직접 해요.'],
 ];
 
 /**
+ * short: 홈 화면 로드맵의 한 줄 설명.
  * auto: completion is computed from data (step 1: refs ≥ 1, step 2: style sheet saved).
+ * meter(stats) → [현재, 권장]: 권장 수치가 있는 단계의 진행 막대.
  * Otherwise the learner ticks "완료" themselves; `recommend` is the hint shown next to it.
  * sheet: which reference sheet goes into the system prompt.
  */
 export const STEPS = [
   {
-    n: 1, key: 'collect', title: '수집', emoji: '📥', auto: true,
+    n: 1, key: 'collect', title: '수집', short: '레퍼런스 모으기', auto: true,
     goal: '배우고 싶은 그림체의 레퍼런스를 모아요.',
     todo: ['좋아하는 그림체의 그림을 올려요. 여러 장 한 번에, 끌어다 놓기도 돼요.', '학습 목표와 그림체 설명을 적어 두면 코치가 더 정확해져요. (선택)'],
     criteria: '레퍼런스 1장 이상 (자동 체크)',
     role: '',
   },
   {
-    n: 2, key: 'dissect', title: '해부', emoji: '🔬', auto: true,
+    n: 2, key: 'dissect', title: '해부', short: '그림체를 규칙 표로', auto: true,
     goal: '그림체를 따라 그릴 수 있는 규칙으로 쪼개요.',
     todo: ['분석할 레퍼런스를 골라요. (최대 8장)', 'AI가 만든 규칙 표를 읽고, 내 눈에도 맞는지 검토해요.', '스타일 시트를 직접 다듬어서 저장해요.'],
     criteria: '스타일 시트 저장 (자동 체크)',
     role: '이번 단계에서 너는 그림체 분석가야. 관찰한 사실에 근거해서, 따라 그릴 수 있을 만큼 구체적인 규칙으로 표현해.',
   },
   {
-    n: 3, key: 'copy', title: '모작', emoji: '✍️', sheet: 'styleSheet',
+    n: 3, key: 'copy', title: '모작', short: '원본과 차이 채점', sheet: 'styleSheet',
     goal: '원본을 따라 그리며 규칙을 손에 익혀요.',
     todo: ['원본 1장을 고르고, 내 모작을 올려요.', '헷갈렸던 점은 메모로 남겨요. (선택)', '코치가 짚어 준 "다음에 고칠 것"을 다음 모작에 적용해요.'],
     criteria: '직접 완료 표시 (권장: 모작 5장 이상)',
     recommend: (s) => `모작 피드백 ${s.copyCount}장 / 권장 5장`,
+    meter: (s) => [s.copyCount, 5],
     role: '이번 단계는 모작 피드백이야. 스타일 시트를 기준으로 원본과 모작을 비교해.',
   },
   {
-    n: 4, key: 'drill', title: '드릴', emoji: '🏋️', sheet: 'styleSheet',
+    n: 4, key: 'drill', title: '드릴', short: '약점만 짧게 연습', sheet: 'styleSheet',
     goal: '반복되는 약점만 콕 집어서 짧게 연습해요.',
     todo: ['최근 피드백으로 20분짜리 과제 3개를 받아요.', '과제를 하고 결과를 올려요. (최대 4장)'],
     criteria: '직접 완료 표시',
@@ -53,15 +55,16 @@ export const STEPS = [
     role: '이번 단계는 약점 드릴이야. 반복되는 약점을 찾아 짧고 측정 가능한 연습을 설계해.',
   },
   {
-    n: 5, key: 'vary', title: '변주', emoji: '🎭', sheet: 'styleSheet',
+    n: 5, key: 'vary', title: '변주', short: '새 대상으로 실력 테스트', sheet: 'styleSheet',
     goal: '레퍼런스에 없던 대상을 이 그림체로 그려 봐요.',
     todo: ['그릴 대상을 적고 적용 규칙을 받아요.', '그린 결과를 올려서 일치도 점수를 받아요.'],
     criteria: '직접 완료 표시 (권장: 7점 이상 3장)',
     recommend: (s) => `7점 이상 ${s.highScores}장 / 권장 3장`,
+    meter: (s) => [s.highScores, 3],
     role: '이번 단계는 변주야. 새 대상에 스타일 시트를 어떻게 옮길지 돕고, 일치도를 엄정하게 채점해.',
   },
   {
-    n: 6, key: 'own', title: '자기화', emoji: '🌱', sheet: 'mySheet',
+    n: 6, key: 'own', title: '자기화', short: '내 스타일 시트 v1', sheet: 'mySheet',
     goal: '배운 규칙을 내 것으로 정리하고, 흔들림 없이 쓰는지 확인해요.',
     todo: ['2단계 스타일 시트를 불러와 내 스타일 시트 v1로 고쳐 써요.', '내 시트로 새 그림 2~4장을 그려 올려요.'],
     criteria: '직접 완료 표시',
@@ -138,7 +141,8 @@ ${assignment}
 과제별로 성공 기준을 달성했는지 | 과제 | 판정(달성/부분/미달) | 근거 | 표로 보여 주고, 다음 연습에서 바꿀 점 1~2개를 알려 줘.`,
 
   varyRules: ({ subject }) => `이 그림체로 "${subject}"을(를) 그리려고 해.
-스타일 시트에서 이 대상에 가장 중요한 **핵심 규칙 3개**와, 이 대상을 그릴 때 **흔한 실수 2개**를 알려 줘. 규칙마다 이 대상에 맞게 어떻게 적용하는지 한 줄씩 덧붙여.`,
+스타일 시트에서 이 대상에 가장 중요한 **핵심 규칙 3개**와, 이 대상을 그릴 때 **흔한 실수 2개**를 알려 줘. 규칙마다 이 대상에 맞게 어떻게 적용하는지 한 줄씩 덧붙여.
+답은 "## 핵심 규칙"과 "## 흔한 실수" 두 제목으로 나눠서 써.`,
 
   varyScore: ({ subject, rules, memo }) => `첨부한 그림은 이 그림체로 "${subject}"을(를) 그린 결과야.${memoLine(memo)}${rules ? `\n참고한 적용 규칙:\n${rules}\n` : ''}
 스타일 시트와 얼마나 일치하는지 채점해 줘. 잘 맞은 규칙 1개, 어긋난 규칙 1~2개와 고치는 법을 알려 줘.

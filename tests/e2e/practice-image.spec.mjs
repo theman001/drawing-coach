@@ -25,7 +25,7 @@ test('4단계: 연습 그림 만들기 → 호출 2번(지시문 → 이미지) 
   const calls = await mockLLM(page);
   const id = await ready(page, { provider: 'openai', imageModel: 'gpt-image-2.5-flare' });
   await page.goto(`/#/project/${id}/4`);
-  await expect(page.locator('.guide-card h2')).toHaveText('🏋️ 4. 드릴');
+  await expect(page.locator('.step-pill[aria-current=step] .step-title')).toHaveText('드릴');
   const before = calls.length;
   await page.fill('#drill-focus', '손 비율');
   await page.getByRole('button', { name: /연습 그림 만들기/ }).click();

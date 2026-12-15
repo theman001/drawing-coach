@@ -1,4 +1,4 @@
-import { addConnection, createProject, mockLLM, uploadRefs, expect, test } from './helpers.mjs';
+import { addConnection, createProject, makeImages, mockLLM, uploadRefs, expect, test } from './helpers.mjs';
 
 const EVIL = [
   '# 해부 결과',
@@ -45,7 +45,7 @@ test('사용자 입력(프로젝트 이름·연결 이름)도 글자 그대로 �
   await addConnection(page, { name: evil });
   await expect(page.locator('.conn-name')).toHaveText(evil);
   await createProject(page, evil, evil);
-  await expect(page.locator('.project-head h1')).toHaveText(evil);
+  await expect(page.locator('.project-bar h1')).toHaveText(evil);
   await page.goto('/#/projects');
   await expect(page.locator('.project-card h3')).toHaveText(evil);
   await expect(page.locator('.project-card img[src="x"]')).toHaveCount(0);
@@ -69,4 +69,34 @@ test('CSP 메타 태그와 no-referrer가 걸려 있다', async ({ page }) => {
   // no inline scripts or on* handler attributes in the shell
   expect(await page.locator('script:not([src])').count()).toBe(0);
   expect(await page.evaluate(() => [...document.querySelectorAll('*')].some((el) => [...el.attributes].some((a) => a.name.startsWith('on'))))).toBe(false);
+});
+
+test('색 상자(적용 규칙·일관성 체크)와 "다음에 고칠 것" 띠도 글자 그대로 보인다', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const boxes = '## 핵심 규칙 <img src=x onerror="window.__xss=11">\n- <script>window.__xss=12</script>\n\n## 흔한 실수 <svg onload="window.__xss=13">\n- [링크](javascript:window.__xss=14)';
+  const fix = '선 정리가 깔끔해요.\n\n다음에 고칠 것: <img src=z onerror="window.__xss=15"> 외곽선';
+  await mockLLM(page, (body) => (/모작/.test(JSON.stringify(body)) ? fix : boxes));
+  await addConnection(page);
+  const id = await createProject(page, '색 상자 XSS');
+  await uploadRefs(page, id, 1);
+
+  await page.goto(`/#/project/${id}/5`);
+  await page.fill('#vary-subject', '고양이');
+  await page.getByRole('button', { name: /적용 규칙 받기/ }).click();
+  const heads = page.locator('.rule-box h4');
+  await expect(heads).toHaveCount(2);
+  await expect(heads.first()).toHaveText('핵심 규칙 <img src=x onerror="window.__xss=11">');
+  await expect(page.locator('.record .rule-box').first()).toContainText('<script>window.__xss=12</script>');
+  await expect(page.locator('.record').locator('img, script, a, svg, iframe')).toHaveCount(0);
+
+  await page.goto(`/#/project/${id}/3`);
+  await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
+  await page.getByRole('button', { name: /모작 피드백 받기/ }).click();
+  await expect(page.locator('.fix-band .hl')).toHaveText('<img src=z onerror="window.__xss=15"> 외곽선');
+  await expect(page.locator('.record').locator('script, a, svg, iframe')).toHaveCount(0);
+  await expect(page.locator('.fix-band img, .record .md img')).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+  expect(errors).toEqual([]);
 });

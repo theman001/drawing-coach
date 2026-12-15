@@ -148,7 +148,7 @@ async function readSSE(res, format, cfg, onDelta, alive) {
       out += DELTA[format](j) || '';
     }
     if (out.length > MAX_REPLY)
-      throw new LLMError('답장이 끝없이 길어져서 멈췄어요 📜 모델이 같은 말을 반복하는 것 같아요. 다시 시도하거나 다른 모델을 써 보세요.', 'too_long');
+      throw new LLMError('답장이 끝없이 길어져서 멈췄어요. 모델이 같은 말을 반복하는 것 같아요. 다시 시도하거나 다른 모델을 써 보세요.', 'too_long');
     if (out !== before) onDelta(out);
   }
   return out;
@@ -160,15 +160,15 @@ function httpError(status, json, raw, cfg) {
   const tail = detail ? `\n(서버 메시지: ${detail})` : '';
   // Gemini answers a bad key with 400 + "API key not valid"
   if (status === 401 || status === 403 || (status === 400 && /api[ _-]?key/i.test(detail)))
-    return new LLMError(`API 키가 통과되지 않았어요 🔑 키를 다시 확인하고, 결제/권한이 켜져 있는지 봐 주세요.${tail}`, 'auth');
+    return new LLMError(`API 키가 통과되지 않았어요. 키를 다시 확인하고, 결제/권한이 켜져 있는지 봐 주세요.${tail}`, 'auth');
   if (status === 404)
-    return new LLMError(`모델이나 주소를 찾지 못했어요 🔍 모델명 "${cfg.model}"과 Base URL을 확인해 주세요.${tail}`, 'not_found');
+    return new LLMError(`모델이나 주소를 찾지 못했어요. 모델명 "${cfg.model}"과 Base URL을 확인해 주세요.${tail}`, 'not_found');
   if (status === 429)
-    return new LLMError(`요청 한도에 걸렸어요 ⏳ 잠시 쉬었다가 다시 시도하거나, 플랫폼의 사용량 한도·결제를 확인해 주세요.${tail}`, 'rate_limit');
+    return new LLMError(`요청 한도에 걸렸어요. 잠시 쉬었다가 다시 시도하거나, 플랫폼의 사용량 한도·결제를 확인해 주세요.${tail}`, 'rate_limit');
   if (status === 413)
-    return new LLMError(`보낸 이미지가 너무 커요 🐘 이미지 수를 줄여서 다시 시도해 주세요.${tail}`, 'too_large');
+    return new LLMError(`보낸 이미지가 너무 커요. 이미지 수를 줄여서 다시 시도해 주세요.${tail}`, 'too_large');
   if (status >= 500)
-    return new LLMError(`AI 서버가 잠깐 아픈가 봐요 🤒 (HTTP ${status}) 조금 뒤에 다시 시도해 주세요.${tail}`, 'server');
+    return new LLMError(`AI 서버가 잠깐 아픈가 봐요. (HTTP ${status}) 조금 뒤에 다시 시도해 주세요.${tail}`, 'server');
   return new LLMError(`요청이 거절됐어요 (HTTP ${status}). 모델이 이미지를 지원하는지, 설정이 맞는지 확인해 주세요.${tail}`, 'bad_request');
 }
 
@@ -196,9 +196,9 @@ async function send(errCfg, req, timeoutMs, read) {
   } catch (e) {
     if (e instanceof LLMError) throw e;
     if (e?.name === 'AbortError')
-      throw new LLMError(`${Math.round(timeoutMs / 1000)}초 동안 답이 없어서 요청을 멈췄어요 ⌛ 이미지 수를 줄이거나 잠시 뒤 다시 시도해 주세요.`, 'timeout');
+      throw new LLMError(`${Math.round(timeoutMs / 1000)}초 동안 답이 없어서 요청을 멈췄어요. 이미지 수를 줄이거나 잠시 뒤 다시 시도해 주세요.`, 'timeout');
     throw new LLMError(
-      '서버에 연결하지 못했어요 📡 인터넷 연결과 Base URL을 확인해 주세요.',
+      '서버에 연결하지 못했어요. 인터넷 연결과 Base URL을 확인해 주세요.',
       'network',
     );
   } finally {
@@ -220,7 +220,7 @@ async function readJson(res, errCfg) {
 function checkConn(cfg, prov, model, modelMsg) {
   if (!prov) throw new LLMError('알 수 없는 플랫폼이에요. 설정에서 연결을 다시 확인해 주세요.', 'config');
   if (!model) throw new LLMError(modelMsg, 'config');
-  if (!cfg.apiKey) throw new LLMError('API 키가 비어 있어요. 설정에서 키를 넣어 주세요 🔑', 'auth');
+  if (!cfg.apiKey) throw new LLMError('API 키가 비어 있어요. 설정에서 키를 넣어 주세요.', 'auth');
 }
 
 const baseOf = (cfg, prov) => (cfg.baseUrl || prov.base).trim().replace(/\/+$/, '');
@@ -239,7 +239,7 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
     return PARSE[prov.format](await readJson(res, cfg));
   });
   const reply = String(out || '').trim();
-  if (!reply) throw new LLMError('AI가 빈 답장을 보냈어요 🤔 안전 필터에 걸렸거나 모델이 이 요청을 못 다루는 것 같아요.', 'empty');
+  if (!reply) throw new LLMError('AI가 빈 답장을 보냈어요. 안전 필터에 걸렸거나 모델이 이 요청을 못 다루는 것 같아요.', 'empty');
   return reply;
 }
 
@@ -311,22 +311,22 @@ export function imageSize(b) {
 /** One picture from the connection's image model. Resolves with a Blob that is verified to be PNG/JPEG/WebP. */
 export async function generateImage(cfg, { prompt = '' } = {}, { timeoutMs = TIMEOUT_MS } = {}) {
   const prov = providerOf(cfg?.provider);
-  checkConn(cfg, prov, cfg?.imageModel, '이미지 생성 모델이 비어 있어요. 설정에서 이미지 생성 모델을 골라 주세요 🎨');
+  checkConn(cfg, prov, cfg?.imageModel, '이미지 생성 모델이 비어 있어요. 설정에서 이미지 생성 모델을 골라 주세요.');
 
   const req = IMAGE_BUILD[prov.format]({ base: baseOf(cfg, prov), cfg, prompt });
   const errCfg = { ...cfg, model: cfg.imageModel }; // 404 etc. should blame the image model
   const b64 = await send(errCfg, req, timeoutMs, async (res) => {
     // a server that announces a giant body is not read at all (readJson buffers the whole text)
     if (res.ok && Number(res.headers.get('content-length')) > MAX_IMAGE_B64 * 1.5)
-      throw new LLMError('받은 이미지가 너무 커서 버렸어요 🧹 다시 시도해 주세요.', 'bad_image');
+      throw new LLMError('받은 이미지가 너무 커서 버렸어요. 다시 시도해 주세요.', 'bad_image');
     return parseImage(prov.format, await readJson(res, errCfg));
   });
-  if (!b64) throw new LLMError('이미지를 받지 못했어요 🤔 안전 필터에 걸렸거나 이 모델이 그림을 못 만든 것 같아요. 설명을 바꿔 다시 시도해 주세요.', 'empty');
+  if (!b64) throw new LLMError('이미지를 받지 못했어요. 안전 필터에 걸렸거나 이 모델이 그림을 못 만든 것 같아요. 설명을 바꿔 다시 시도해 주세요.', 'empty');
   const bytes = b64.length > MAX_IMAGE_B64 ? null : (() => { try { return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { return null; } })();
   const type = bytes && sniffImage(bytes);
   const dim = type && imageSize(bytes);
   if (!dim || dim.w > MAX_SIDE_PX || dim.h > MAX_SIDE_PX || dim.w * dim.h > MAX_PIXELS)
-    throw new LLMError('받은 파일이 올바른 이미지(PNG/JPEG/WebP)가 아니거나 너무 커서 버렸어요 🧹 다시 시도해 주세요.', 'bad_image');
+    throw new LLMError('받은 파일이 올바른 이미지(PNG/JPEG/WebP)가 아니거나 너무 커서 버렸어요. 다시 시도해 주세요.', 'bad_image');
   return new Blob([bytes], { type });
 }
 

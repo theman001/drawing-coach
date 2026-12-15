@@ -1,3 +1,5 @@
+import { icon } from './icons.js';
+
 // DOM helpers. Text always goes in as text nodes; nothing here touches innerHTML.
 
 /** h('button', { class: 'btn', onclick }, '텍스트', childEl) */
@@ -68,7 +70,7 @@ export function filePicker({ multiple = true, max = 0, label = '이미지를 고
     onChange?.(files);
   };
   input.addEventListener('change', () => set(input.files));
-  const zone = h('label', { class: 'dropzone' }, input, h('span', { class: 'dropzone-icon', 'aria-hidden': 'true' }, '🖼️'), h('span', {}, label), hint);
+  const zone = h('label', { class: 'dropzone' }, input, h('span', { class: 'dropzone-icon' }, icon('upload', { size: 28 })), h('strong', {}, label), hint);
   zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
   zone.addEventListener('dragleave', () => zone.classList.remove('over'));
   zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); set(e.dataTransfer.files); });

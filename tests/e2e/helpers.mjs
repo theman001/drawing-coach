@@ -103,6 +103,7 @@ export async function addConnection(page, { provider = 'openai', name, model, im
 
 export async function createProject(page, name = '테스트 프로젝트', goal = '') {
   await page.goto('/#/projects');
+  await page.getByRole('button', { name: '새 프로젝트' }).first().click(); // 모달이 열린다
   await page.fill('#new-project-name', name);
   if (goal) await page.fill('#new-project-goal', goal);
   await page.click('#new-project-form button[type=submit]');

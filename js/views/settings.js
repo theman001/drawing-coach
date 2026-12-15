@@ -1,4 +1,5 @@
 import { del, getAll, getMeta, put, setMeta } from '../db.js';
+import { icon } from '../icons.js';
 import { okBaseUrl, PROVIDERS, providerOf, testConnection } from '../llm.js';
 import { h, section, toast, uid } from '../ui.js';
 
@@ -9,15 +10,16 @@ export async function settingsView(_, ctx) {
   const savedDefault = await getMeta('defaultConnectionId');
   const defaultId = conns.find((c) => c.id === savedDefault)?.id || conns[0]?.id;
 
-  const intro = conns.length
-    ? h('h1', {}, '설정 ⚙️')
-    : h('section', { class: 'card welcome' },
-        h('h1', {}, '어서 와요! 반가워요 👋'),
-        h('p', {}, '드로잉 코치는 좋아하는 그림체를 6단계로 뜯어보고, 따라 그리고, 내 것으로 만드는 연습장이에요.'),
-        h('p', {}, '코치 역할을 할 AI를 부르려면 연결이 하나 필요해요. 아래에서 플랫폼과 API 키를 등록해 주세요. 30초면 끝나요!'));
+  const head = h('div', { class: 'page-head' }, h('div', {},
+    h('h1', {}, 'AI 코치 연결'),
+    h('p', {}, '플랫폼, 모델, API 키를 한 묶음(연결)으로 저장해요. 여러 개 등록해 두고 프로젝트마다 골라 쓸 수 있어요.')));
+  const welcome = !conns.length && h('section', { class: 'card accent welcome' },
+    h('h2', {}, '어서 와요! 반가워요'),
+    h('p', {}, '드로잉 코치는 좋아하는 그림체를 6단계로 뜯어보고, 따라 그리고, 내 것으로 만드는 연습장이에요.'),
+    h('p', {}, '코치 역할을 할 AI를 부르려면 연결이 하나 필요해요. 아래에서 플랫폼과 API 키를 등록해 주세요. 30초면 끝나요!'));
 
   const notice = h('aside', { class: 'notice' },
-    h('strong', {}, '🔐 API 키 보관 안내'),
+    h('strong', {}, icon('shield', { size: 18 }), 'API 키 보관 안내'),
     h('ul', {},
       h('li', {}, 'API 키는 이 브라우저의 IndexedDB에 암호화 없이(평문) 저장돼요. 서버로는 각 AI 플랫폼에만 전송돼요.'),
       h('li', {}, '공용 PC나 남과 함께 쓰는 기기에서는 쓰지 마세요.'),
@@ -28,7 +30,7 @@ export async function settingsView(_, ctx) {
   // platform picker: a segmented control (radio group) that quacks like a <select>: .value, change events
   const providerBox = h('div', { id: 'conn-provider', class: 'segmented', role: 'radiogroup', 'aria-labelledby': 'conn-provider-label' },
     Object.entries(PROVIDERS).map(([k, p], i) => h('label', { class: 'seg' },
-      h('input', { type: 'radio', name: 'conn-provider', value: k, checked: i === 0, class: 'visually-hidden' }), h('span', {}, p.label))));
+      h('input', { type: 'radio', name: 'conn-provider', value: k, checked: i === 0, class: 'visually-hidden' }), h('b', {}, p.label))));
   const f = {
     provider: {
       el: providerBox,
@@ -71,7 +73,7 @@ export async function settingsView(_, ctx) {
   f.provider.addEventListener('change', () => applyProvider());
 
   const formTitle = h('h2', {}, '새 연결 추가');
-  const submit = h('button', { type: 'submit', class: 'btn dark' }, '연결 저장');
+  const submit = h('button', { type: 'submit', class: 'btn primary' }, '연결 저장');
   const cancel = h('button', { type: 'button', class: 'btn ghost', hidden: true }, '수정 취소');
   const reset = () => {
     editing = null;
@@ -88,15 +90,18 @@ export async function settingsView(_, ctx) {
   cancel.addEventListener('click', reset);
 
   const field = (label, input, ...extra) => h('label', { class: 'field' }, h('span', {}, label), input, ...extra);
+  const stepHead = (num, title, id) => h('h3', { id }, h('span', { class: 'num' }, num), title);
   const form = h('form', { class: 'form', id: 'conn-form', novalidate: false },
-    h('div', { class: 'field' }, h('span', { id: 'conn-provider-label' }, '플랫폼'), f.provider.el),
-    field('이름', f.name),
-    h('div', { class: 'field-row' },
-      field('추론 모델', f.model, h('small', { class: 'muted' }, '그림을 보고 분석·피드백하는 코치 모델이에요.')),
-      field('이미지 생성 모델', f.imageModel, h('small', { class: 'muted' }, '그림을 만들어 낼 때 쓸 모델이에요.'))),
-    h('div', { class: 'field' }, h('label', { for: 'conn-key' }, 'API 키'), h('div', { class: 'row nowrap' }, f.apiKey, keyToggle)),
-    field('Base URL', f.baseUrl),
-    h('div', { class: 'row' }, submit, cancel));
+    h('div', { class: 'form-step' }, stepHead(1, '플랫폼', 'conn-provider-label'), f.provider.el),
+    h('div', { class: 'form-step' }, stepHead(2, '모델'),
+      h('div', { class: 'field-row' },
+        field('추론 모델', f.model, h('small', {}, '그림을 보고 분석·피드백하는 코치 모델이에요.')),
+        field('이미지 생성 모델', f.imageModel, h('small', {}, '연습 그림을 만들어 낼 때 쓸 모델이에요.')))),
+    h('div', { class: 'form-step' }, stepHead(3, 'API 키와 이름'),
+      field('이름', f.name),
+      h('div', { class: 'field' }, h('label', { for: 'conn-key' }, 'API 키'), h('div', { class: 'row nowrap' }, f.apiKey, keyToggle)),
+      field('Base URL', f.baseUrl)),
+    h('div', { class: 'form-foot' }, submit, cancel));
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -116,7 +121,7 @@ export async function settingsView(_, ctx) {
     };
     await put('connections', conn);
     if (!defaultId) await setMeta('defaultConnectionId', conn.id);
-    toast(editing ? '연결을 고쳤어요 ✏️' : conns.length ? '연결을 추가했어요 🔌' : '첫 연결 완료! 이제 프로젝트를 만들어 볼까요? 🎉', 'success');
+    toast(editing ? '연결을 고쳤어요' : conns.length ? '연결을 추가했어요' : '첫 연결 완료! 이제 프로젝트를 만들어 볼까요?', 'success');
     ctx.refresh();
   });
 
@@ -128,20 +133,20 @@ export async function settingsView(_, ctx) {
     testBtn.addEventListener('click', async () => {
       testBtn.disabled = true;
       result.className = 'status busy';
-      result.textContent = '⏳ 코치에게 인사 보내는 중…';
+      result.textContent = '코치에게 인사 보내는 중…';
       try {
         const { ms, reply } = await testConnection(c);
         result.className = 'status ok';
-        result.textContent = `✅ 연결 성공! ${(ms / 1000).toFixed(2)}초 · 응답: "${reply}"`;
+        result.textContent = `연결 성공! ${(ms / 1000).toFixed(2)}초 · 응답: "${reply}"`;
       } catch (err) {
         result.className = 'status error';
-        result.textContent = `❌ ${err.message}`;
+        result.textContent = err.message;
       } finally {
         testBtn.disabled = false;
       }
     });
     const isDefault = c.id === defaultId;
-    return h('article', { class: 'conn', 'data-id': c.id },
+    return h('article', { class: `conn${isDefault ? ' is-default' : ''}`, 'data-id': c.id },
       h('div', { class: 'conn-head' }, h('strong', { class: 'conn-name' }, c.name), isDefault && h('span', { class: 'badge accent' }, '기본')),
       h('dl', { class: 'kv' },
         h('dt', {}, '플랫폼'), h('dd', {}, p?.label || c.provider),
@@ -151,9 +156,9 @@ export async function settingsView(_, ctx) {
         h('dt', {}, 'Base URL'), h('dd', { class: 'mono' }, c.baseUrl)),
       // a platform this app dropped (e.g. from an old version): it can only be deleted
       !p && h('p', { class: 'hint' }, '이제 지원하지 않는 플랫폼이에요. 지우고 새로 연결해 주세요.'),
-      h('div', { class: 'row' },
+      h('div', { class: 'conn-actions' },
         p && testBtn,
-        p && !isDefault && h('button', { type: 'button', class: 'btn ghost', onclick: async () => { await setMeta('defaultConnectionId', c.id); toast(`"${c.name}"을(를) 기본 연결로 정했어요 ⭐`, 'success'); ctx.refresh(); } }, '기본으로 지정'),
+        p && !isDefault && h('button', { type: 'button', class: 'btn ghost', onclick: async () => { await setMeta('defaultConnectionId', c.id); toast(`"${c.name}"을(를) 기본 연결로 정했어요`, 'success'); ctx.refresh(); } }, '기본으로 지정'),
         p && h('button', { type: 'button', class: 'btn ghost', onclick: () => {
           editing = c;
           f.provider.value = c.provider;
@@ -172,24 +177,21 @@ export async function settingsView(_, ctx) {
           if (!confirm(`"${c.name}" 연결을 지울까요?`)) return;
           await del('connections', c.id);
           if (isDefault) await setMeta('defaultConnectionId', conns.find((x) => x.id !== c.id)?.id ?? null);
-          toast('연결을 지웠어요 🗑️');
+          toast('연결을 지웠어요');
           ctx.refresh();
         } }, '삭제')),
       result);
   };
 
   reset();
-  return h('div', { class: 'stack settings' },
-    h('div', { class: 'settings-side stack' },
-      intro,
-      h('ul', { class: 'plain-list' },
-        h('li', {}, '플랫폼, 모델, API 키, 주소를 한 묶음(연결)으로 저장해요.'),
-        h('li', {}, '연결은 여러 개 둘 수 있고, 하나를 기본으로 정해요.'),
-        h('li', {}, '연결 테스트는 짧은 요청 한 번이라 금방 끝나요.')),
-      notice),
-    h('div', { class: 'settings-main stack' },
-      conns.length > 0 && section('내 AI 연결',
-        h('div', { class: 'conn-list' }, conns.map(card)),
-        h('p', {}, h('a', { href: '#/projects', class: 'btn primary' }, '프로젝트로 가기 →'))),
+  const addNew = h('button', { type: 'button', class: 'btn add-conn', onclick: () => { reset(); f.name.focus(); } }, icon('plus', { size: 18 }), '새 연결 추가');
+  return h('div', { class: 'stack settings' }, head, welcome,
+    h('div', { class: 'settings-grid' },
+      h('div', { class: 'stack' },
+        conns.length > 0 && h('section', { class: 'card' },
+          h('div', { class: 'card-title' }, h('h2', {}, '내 연결'), h('span', { class: 'muted small' }, `${conns.length}개`)),
+          h('div', { class: 'conn-list' }, conns.map(card)),
+          h('div', { class: 'row' }, addNew)),
+        notice),
       h('section', { class: 'card' }, formTitle, form)));
 }

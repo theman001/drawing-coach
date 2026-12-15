@@ -57,7 +57,7 @@ test('연결이 없으면 AI 대신 설정으로 안내', async ({ page }) => {
   await uploadRefs(page, id, 1);
   await page.goto(`/#/project/${id}/2`);
   await page.getByRole('button', { name: /그림체 해부하기/ }).click();
-  await expect(page.locator('.status.error')).toContainText('먼저 AI 연결을 등록해 주세요');
+  await expect(page.locator('.status.error')).toContainText('먼저 AI 코치를 연결해 주세요');
   await expect(page.locator('.status.error a')).toHaveAttribute('href', '#/settings');
 });
 
