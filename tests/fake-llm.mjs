@@ -3,6 +3,8 @@
 //   POST /v1/chat/completions                → OpenAI / DeepSeek / Ollama shape
 //   POST /v1/messages                        → Anthropic shape
 //   POST /v1beta/models/{model}:generateContent → Gemini shape
+// Streaming requests (OpenAI/Anthropic `stream: true`, Gemini :streamGenerateContent) get SSE, sent in
+// small pieces a few ms apart, each event cut in half mid-bytes so the client has to stitch chunks.
 //   GET  /__last                             → last request (method, path, headers, body) for debugging
 // Run alone: node tests/fake-llm.mjs [port]
 import { createServer } from 'node:http';
@@ -10,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 /** Pick a canned answer from the prompt so every step gets something plausible. */
 export function cannedReply(prompt) {
+  const echo = prompt.match(/ECHO>>([\s\S]*?)<<ECHO/); // tests pick the reply through the memo
+  if (echo) return echo[1];
   if (/"안녕"이라고만/.test(prompt)) return '안녕';
   if (/분해해 줘/.test(prompt))
     return '| 항목 | 규칙 | 관찰 근거 |\n|---|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 | 머리카락 외곽 |\n| 비율 | 머리:몸 = 1:5 | 전신 컷 |\n| 명암 | 2단 셀 음영 | 얼굴 그림자 |\n| 색 | 채도 낮은 파스텔 | 배경 |\n| 질감·브러시 | 연필 질감 브러시 | 외곽선 끝 |\n| 구도·연출 | 인물은 화면 1/3 지점 | 대부분의 컷 |\n\n## 가장 먼저 익힐 규칙 3개\n1. 외곽선 굵기 차이\n2. 2단 셀 음영\n3. 1:5 비율';
@@ -22,6 +26,53 @@ export function cannedReply(prompt) {
   if (/그리려고 해/.test(prompt)) return '## 핵심 규칙 3개\n1. 외곽선 1.5배\n2. 2단 셀 음영\n3. 파스텔 톤\n\n## 흔한 실수 2개\n- 털을 하나하나 그리기\n- 그림자를 3단으로 나누기';
   if (/일관성/.test(prompt)) return '## 흔들리는 항목\n- 눈 크기\n\n## 잘 지킨 항목\n- 외곽선\n\n## 다음에 의식할 규칙\n- 눈 너비는 얼굴 폭의 1/4';
   return '좋아요! 다음 단계로 가 볼까요?';
+}
+
+/** The SSE events each platform streams for `text` (format: 'openai' | 'anthropic' | 'gemini'). */
+export function sseEvents(format, text, size = 8) {
+  const chars = [...text];
+  const pieces = [];
+  for (let i = 0; i < chars.length; i += size) pieces.push(chars.slice(i, i + size).join(''));
+  const ev = (data, event) => `${event ? `event: ${event}\n` : ''}data: ${JSON.stringify(data)}\n\n`;
+  if (format === 'anthropic') {
+    return [
+      ev({ type: 'message_start', message: { id: 'fake', type: 'message', role: 'assistant', content: [] } }, 'message_start'),
+      ev({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, 'content_block_start'),
+      ev({ type: 'ping' }, 'ping'),
+      ...pieces.map((t) => ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } }, 'content_block_delta')),
+      ev({ type: 'content_block_stop', index: 0 }, 'content_block_stop'),
+      ev({ type: 'message_delta', delta: { stop_reason: 'end_turn' } }, 'message_delta'),
+      ev({ type: 'message_stop' }, 'message_stop'),
+    ];
+  }
+  if (format === 'gemini') {
+    return [
+      ev({ candidates: [{ content: { role: 'model', parts: [{ text: '(생각 요약: 비밀)', thought: true }] } }] }), // must not show
+      ...pieces.map((t) => ev({ candidates: [{ content: { role: 'model', parts: [{ text: t }] } }] })),
+    ];
+  }
+  return [
+    ev({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] }),
+    ': keep-alive\n\n',
+    ...pieces.map((t) => ev({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: { content: t } }] })),
+    ev({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }),
+    'data: [DONE]\n\n',
+  ];
+}
+
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+async function sse(res, format, text, cors) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', ...cors });
+  for (const ev of sseEvents(format, text)) {
+    const bytes = Buffer.from(ev);
+    const cut = Math.ceil(bytes.length / 2); // may split a UTF-8 character too
+    res.write(bytes.subarray(0, cut));
+    await sleep(10);
+    res.write(bytes.subarray(cut));
+    await sleep(10);
+  }
+  res.end();
 }
 
 const json = (res, status, body, cors) => {
@@ -54,12 +105,18 @@ export function startFakeLLM(port = 4174, host = '127.0.0.1') {
     if (path.endsWith('/chat/completions')) {
       const user = body.messages?.at(-1)?.content;
       const text = typeof user === 'string' ? user : (user || []).map((p) => p.text || '').join('');
+      if (body.stream === true) return sse(res, 'openai', cannedReply(text), cors);
       return json(res, 200, { id: 'fake', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: cannedReply(text) }, finish_reason: 'stop' }] }, cors);
     }
     if (path.endsWith('/messages')) {
       const user = body.messages?.at(-1)?.content;
       const text = typeof user === 'string' ? user : (user || []).map((p) => p.text || '').join('');
+      if (body.stream === true) return sse(res, 'anthropic', cannedReply(text), cors);
       return json(res, 200, { id: 'fake', type: 'message', role: 'assistant', content: [{ type: 'text', text: cannedReply(text) }], stop_reason: 'end_turn' }, cors);
+    }
+    if (path.endsWith(':streamGenerateContent')) {
+      const text = (body.contents?.at(-1)?.parts || []).map((p) => p.text || '').join('');
+      return sse(res, 'gemini', cannedReply(text), cors);
     }
     if (path.endsWith(':generateContent')) {
       const text = (body.contents?.at(-1)?.parts || []).map((p) => p.text || '').join('');

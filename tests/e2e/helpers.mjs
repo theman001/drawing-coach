@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { cannedReply } from '../fake-llm.mjs';
+import { cannedReply, sseEvents } from '../fake-llm.mjs';
 
 export const KEY = 'sk-test-SECRET-1234567890';
 const LLM_HOSTS = /api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.deepseek\.com|localhost:11434/;
@@ -18,15 +18,21 @@ export function systemOf(body) {
   return body?.messages?.find((m) => m.role === 'system')?.content || '';
 }
 
+export const formatOf = (url) => (/:(stream)?generateContent/i.test(url) ? 'gemini' : new URL(url).pathname.endsWith('/messages') ? 'anthropic' : 'openai');
+export const isStream = (url, body) => body?.stream === true || url.includes(':streamGenerateContent');
+
 function shape(url, text) {
-  if (url.includes(':generateContent')) return { candidates: [{ content: { role: 'model', parts: [{ text }] } }] };
-  if (url.endsWith('/messages')) return { content: [{ type: 'text', text }] };
+  const format = formatOf(url);
+  if (format === 'gemini') return { candidates: [{ content: { role: 'model', parts: [{ text }] } }] };
+  if (format === 'anthropic') return { content: [{ type: 'text', text }] };
   return { choices: [{ message: { role: 'assistant', content: text } }] };
 }
 
 /**
  * Intercept every LLM endpoint in the page. `reply(body)` returns the answer text,
- * or { status, body } to answer with an HTTP error, or 'abort' to fail the network.
+ * or { status, body } to answer with an HTTP error, { sse } for a raw event-stream body,
+ * 'abort' to fail the network, or 'hang' to never answer.
+ * Streaming requests get the text as SSE (all at once: page.route can't trickle).
  * Returns the array of captured calls ({ url, headers, body }).
  */
 export async function mockLLM(page, reply = (body) => cannedReply(promptOf(body))) {
@@ -39,8 +45,11 @@ export async function mockLLM(page, reply = (body) => cannedReply(promptOf(body)
     const out = await reply(body, req);
     if (out === 'abort') return route.abort('failed');
     if (out === 'hang') return; // never answer (timeout test)
+    if (out?.sse) return route.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: out.sse });
     if (out && typeof out === 'object')
       return route.fulfill({ status: out.status, contentType: 'application/json', headers: CORS, body: JSON.stringify(out.body) });
+    if (isStream(req.url(), body))
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: sseEvents(formatOf(req.url()), out).join('') });
     return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(shape(req.url(), out)) });
   });
   return calls;

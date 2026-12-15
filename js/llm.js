@@ -1,5 +1,9 @@
-// One adapter for every platform: callLLM(cfg, { system, text, images }).
+// One adapter for every platform: callLLM(cfg, { system, text, images }, { onDelta }).
 // cfg = { provider, model, apiKey, baseUrl }. images = Blob[] (JPEG from images.js).
+// onDelta(textSoFar) turns on streaming (SSE). Formats checked against the official docs on 2026-12-15:
+//   OpenAI-compatible  body stream:true → data: chat.completion.chunk (choices[0].delta.content) … data: [DONE]
+//   Anthropic          body stream:true → event: content_block_delta (delta.type text_delta) / event: error
+//   Gemini             :streamGenerateContent?alt=sse → each data: is a GenerateContentResponse chunk
 // Model IDs checked against each platform's official model docs on 2026-12-15.
 
 export const PROVIDERS = {
@@ -27,6 +31,7 @@ export const PROVIDERS = {
 };
 
 export const TIMEOUT_MS = 180_000;
+const MAX_REPLY = 200_000; // chars; same cap as a record's text in backups. Stops a model stuck in a loop.
 
 export class LLMError extends Error {
   constructor(message, code) { super(message); this.name = 'LLMError'; this.code = code; }
@@ -38,7 +43,7 @@ export function supportsVision(cfg) {
 }
 
 const BUILD = {
-  openai: ({ base, cfg, system, text, imgs }) => ({
+  openai: ({ base, cfg, system, text, imgs, stream }) => ({
     url: `${base}/chat/completions`,
     headers: { 'Content-Type': 'application/json', ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}) },
     body: {
@@ -53,9 +58,10 @@ const BUILD = {
             : text,
         },
       ],
+      ...(stream ? { stream: true } : {}),
     },
   }),
-  anthropic: ({ base, cfg, system, text, imgs }) => ({
+  anthropic: ({ base, cfg, system, text, imgs, stream }) => ({
     url: `${base}/v1/messages`,
     headers: {
       'Content-Type': 'application/json',
@@ -73,10 +79,11 @@ const BUILD = {
           ? [...imgs.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })), { type: 'text', text }]
           : text,
       }],
+      ...(stream ? { stream: true } : {}),
     },
   }),
-  gemini: ({ base, cfg, system, text, imgs }) => ({
-    url: `${base}/models/${encodeURIComponent(cfg.model.replace(/^models\//, ''))}:generateContent`,
+  gemini: ({ base, cfg, system, text, imgs, stream }) => ({
+    url: `${base}/models/${encodeURIComponent(cfg.model.replace(/^models\//, ''))}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`,
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey },
     body: {
       ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}),
@@ -94,6 +101,39 @@ const PARSE = {
   gemini: (j) => (j?.candidates?.[0]?.content?.parts || []).filter((p) => !p?.thought).map((p) => p?.text || '').join(''),
 };
 
+/** Text piece carried by one parsed SSE `data:` JSON. */
+const DELTA = {
+  openai: (j) => j?.choices?.[0]?.delta?.content,
+  anthropic: (j) => (j?.type === 'content_block_delta' && j.delta?.type === 'text_delta' ? j.delta.text : ''),
+  gemini: PARSE.gemini, // every chunk is a whole GenerateContentResponse
+};
+
+/**
+ * Pure, incremental SSE parser. Give it everything not consumed yet (rest + new text);
+ * it returns the complete events and the unfinished tail to carry over.
+ * Handles LF / CRLF / CR, comment lines (":"), multi-line data, and a CR split from its LF.
+ */
+export function parseSSE(buf) {
+  const tail = buf.endsWith('\r') ? '\r' : ''; // might be the first half of \r\n
+  const blocks = buf.slice(0, buf.length - tail.length).replace(/\r\n?/g, '\n').split('\n\n');
+  const rest = blocks.pop() + tail;
+  const events = [];
+  for (const block of blocks) {
+    let event = 'message';
+    const data = [];
+    for (const line of block.split('\n')) {
+      if (!line || line[0] === ':') continue;
+      const i = line.indexOf(':');
+      const field = i < 0 ? line : line.slice(0, i);
+      const value = i < 0 ? '' : line.slice(line[i + 1] === ' ' ? i + 2 : i + 1);
+      if (field === 'data') data.push(value);
+      else if (field === 'event') event = value;
+    }
+    if (data.length) events.push({ event, data: data.join('\n') });
+  }
+  return { events, rest };
+}
+
 const blobToPart = (blob) =>
   new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -107,6 +147,37 @@ const blobToPart = (blob) =>
 
 /** Never let a key leak through a server-echoed error message. */
 const redact = (s, key) => (key && key.length > 3 ? String(s).split(key).join('***') : String(s));
+
+// Errors sent inside a 200 stream: Anthropic `event: error` ({type, error:{type, message}}),
+// OpenAI-compatible servers and Gemini ({ error: { code?, message } }).
+const STREAM_STATUS = { invalid_request_error: 400, authentication_error: 401, permission_error: 403, not_found_error: 404, request_too_large: 413, rate_limit_error: 429, overloaded_error: 529 };
+const streamError = (j, cfg) => httpError(Number(j.error?.code) || STREAM_STATUS[j.error?.type] || 500, j, '', cfg);
+
+/** Read an SSE body, calling onDelta(textSoFar) after each network chunk that added text. */
+async function readSSE(res, format, cfg, onDelta, alive) {
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let out = '';
+  for (let done = false; !done;) {
+    const r = await reader.read();
+    done = r.done;
+    alive();
+    const parsed = parseSSE(buf + (done ? `${dec.decode()}\n\n` : dec.decode(r.value, { stream: true })));
+    buf = parsed.rest;
+    const before = out;
+    for (const { data } of parsed.events) {
+      let j;
+      try { j = JSON.parse(data); } catch { continue; } // "[DONE]" and other non-JSON lines
+      if (j?.error) throw streamError(j, cfg);
+      out += DELTA[format](j) || '';
+    }
+    if (out.length > MAX_REPLY)
+      throw new LLMError('답장이 끝없이 길어져서 멈췄어요 📜 모델이 같은 말을 반복하는 것 같아요. 다시 시도하거나 다른 모델을 써 보세요.', 'too_long');
+    if (out !== before) onDelta(out);
+  }
+  return out;
+}
 
 function httpError(status, json, raw, cfg) {
   let detail = json?.error?.message || (typeof json?.error === 'string' ? json.error : '') || json?.message || raw || '';
@@ -126,7 +197,7 @@ function httpError(status, json, raw, cfg) {
   return new LLMError(`요청이 거절됐어요 (HTTP ${status}). 모델이 이미지를 지원하는지, 설정이 맞는지 확인해 주세요.${tail}`, 'bad_request');
 }
 
-export async function callLLM(cfg, { system = '', text = '', images = [] } = {}, { timeoutMs = TIMEOUT_MS } = {}) {
+export async function callLLM(cfg, { system = '', text = '', images = [] } = {}, { timeoutMs = TIMEOUT_MS, onDelta } = {}) {
   const prov = PROVIDERS[cfg?.provider];
   if (!prov) throw new LLMError('알 수 없는 플랫폼이에요. 설정에서 연결을 다시 확인해 주세요.', 'config');
   if (!cfg.model) throw new LLMError('모델명이 비어 있어요. 설정에서 모델을 골라 주세요.', 'config');
@@ -134,9 +205,13 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
 
   const imgs = await Promise.all(images.map(blobToPart));
   const base = (cfg.baseUrl || prov.base).trim().replace(/\/+$/, '');
-  const req = BUILD[prov.format]({ base, cfg, system, text, imgs });
+  const stream = typeof onDelta === 'function';
+  const req = BUILD[prov.format]({ base, cfg, system, text, imgs, stream });
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  let timer;
+  // Plain requests get timeoutMs in total. Streams re-arm on every chunk, so only silence times out.
+  const alive = () => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), timeoutMs); };
+  alive();
   try {
     const res = await fetch(req.url, {
       method: 'POST',
@@ -147,11 +222,17 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
       credentials: 'omit',
       cache: 'no-store',
     });
-    const raw = await res.text();
-    let json;
-    try { json = JSON.parse(raw); } catch { /* non-JSON body */ }
-    if (!res.ok) throw httpError(res.status, json, raw, cfg);
-    const out = String(PARSE[prov.format](json) || '').trim();
+    let out;
+    if (stream && res.ok && !/json/i.test(res.headers.get('content-type') || '')) {
+      out = await readSSE(res, prov.format, cfg, onDelta, alive);
+    } else { // not streaming, an HTTP error, or a server that ignored stream:true
+      const raw = await res.text();
+      let json;
+      try { json = JSON.parse(raw); } catch { /* non-JSON body */ }
+      if (!res.ok) throw httpError(res.status, json, raw, cfg);
+      out = PARSE[prov.format](json);
+    }
+    out = String(out || '').trim();
     if (!out) throw new LLMError('AI가 빈 답장을 보냈어요 🤔 안전 필터에 걸렸거나 모델이 이 요청을 못 다루는 것 같아요.', 'empty');
     return out;
   } catch (e) {
@@ -164,6 +245,7 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
     );
   } finally {
     clearTimeout(timer);
+    ctrl.abort(); // stop a stream we bailed out of; no-op once the body is read
   }
 }
 
