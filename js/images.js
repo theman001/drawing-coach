@@ -1,0 +1,70 @@
+import { h, uid } from './ui.js';
+import { put } from './db.js';
+
+const MAX_SIDE = 1568;
+
+/** Decode any browser-readable image, shrink to ≤1568px long side, flatten on white, encode JPEG 0.9. */
+export async function toJpeg(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const hgt = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = Object.assign(document.createElement('canvas'), { width: w, height: hgt });
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, hgt);
+    ctx.drawImage(img, 0, 0, w, hgt);
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.9));
+    if (!blob) throw new Error('encode');
+    return { blob, width: w, height: hgt };
+  } catch {
+    throw new Error(`"${file.name}" 파일을 이미지로 읽지 못했어요. PNG나 JPEG로 내보내서 다시 올려 주세요.`);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Convert + store files; returns saved image rows. */
+export async function saveImages(files, { projectId, step, kind }) {
+  const rows = [];
+  for (const f of files) {
+    const { blob, width, height } = await toJpeg(f);
+    rows.push(await put('images', { id: uid(), projectId, step, kind, blob, width, height, createdAt: Date.now() }));
+  }
+  return rows;
+}
+
+// object URL cache, released on every route change
+const urlCache = new Map();
+export function imageUrl(img) {
+  if (!urlCache.has(img.id)) urlCache.set(img.id, URL.createObjectURL(img.blob));
+  return urlCache.get(img.id);
+}
+export function revokeAll() {
+  urlCache.forEach((u) => URL.revokeObjectURL(u));
+  urlCache.clear();
+}
+
+/** Clickable thumbnail that opens the lightbox. */
+export function thumb(img, alt = '이미지') {
+  return h('button', { type: 'button', class: 'thumb-btn', 'aria-label': `${alt} 크게 보기`, onclick: () => openLightbox(imageUrl(img), alt) },
+    h('img', { class: 'thumb', src: imageUrl(img), alt, loading: 'lazy' }));
+}
+
+export function openLightbox(src, alt) {
+  const dlg = document.getElementById('lightbox');
+  const im = dlg.querySelector('img');
+  im.src = src;
+  im.alt = alt;
+  dlg.showModal();
+}
+
+export function initLightbox() {
+  const dlg = document.getElementById('lightbox');
+  dlg.querySelector('.lightbox-close').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.tagName === 'IMG') dlg.close(); });
+}
