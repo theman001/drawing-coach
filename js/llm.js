@@ -30,6 +30,9 @@ export const PROVIDERS = {
 /** The platform named `name`, or null. Own keys only, so stored names like "toString" are not platforms. */
 export const providerOf = (name) => (typeof name === 'string' && Object.hasOwn(PROVIDERS, name) ? PROVIDERS[name] : null);
 
+/** Base URLs the CSP lets through: any https, or plain http only on this device (loopback). */
+export const okBaseUrl = (url) => /^(https:\/\/[^\s/]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)(\/\S*)?$/i.test(url);
+
 export const TIMEOUT_MS = 180_000;
 const MAX_REPLY = 200_000; // chars; same cap as a record's text in backups. Stops a model stuck in a loop.
 

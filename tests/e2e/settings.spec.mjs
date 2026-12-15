@@ -86,10 +86,12 @@ test('첫 접속 → 설정 화면 → 연결 등록·수정·기본 지정·삭
 test('잘못된 Base URL은 저장하지 않는다', async ({ page }) => {
   await page.goto('/#/settings');
   await page.fill('#conn-key', 'sk-abc-12345678');
-  await page.fill('#conn-base', 'ftp://example.com');
-  await page.click('#conn-form button[type=submit]');
-  await expect(page.locator('.toast.error')).toContainText('http://');
-  await expect(page.locator('.conn')).toHaveCount(0);
+  for (const bad of ['ftp://example.com', 'http://192.168.0.10:11434/v1', 'http://api.openai.com/v1']) {
+    await page.fill('#conn-base', bad);
+    await page.click('#conn-form button[type=submit]');
+    await expect(page.locator('.toast.error', { hasText: 'https://' }).first()).toBeVisible();
+    await expect(page.locator('.conn')).toHaveCount(0);
+  }
 });
 
 test('없어진 플랫폼(옛 버전의 Claude 연결 등)은 지우기만 할 수 있다', async ({ page }) => {

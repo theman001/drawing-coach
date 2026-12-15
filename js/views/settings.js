@@ -1,5 +1,5 @@
 import { del, getAll, getMeta, put, setMeta } from '../db.js';
-import { PROVIDERS, providerOf, testConnection } from '../llm.js';
+import { okBaseUrl, PROVIDERS, providerOf, testConnection } from '../llm.js';
 import { h, section, toast, uid } from '../ui.js';
 
 export const maskKey = (k) => (!k ? '(없음)' : k.length <= 8 ? '••••••••' : `${k.slice(0, 3)}••••${k.slice(-4)}`);
@@ -92,7 +92,7 @@ export async function settingsView(_, ctx) {
     e.preventDefault();
     const p = PROVIDERS[f.provider.value];
     const baseUrl = f.baseUrl.value.trim().replace(/\/+$/, '') || p.base;
-    if (!/^https?:\/\/[^\s/]+/i.test(baseUrl)) return toast('Base URL은 http:// 또는 https://로 시작해야 해요.', 'error');
+    if (!okBaseUrl(baseUrl)) return toast('Base URL은 https:// 주소여야 해요. (http는 이 기기의 localhost·127.0.0.1만 돼요)', 'error');
     const now = Date.now();
     const conn = {
       ...(editing || { id: uid(), createdAt: now }),

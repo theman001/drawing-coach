@@ -52,8 +52,10 @@ _headers              Cloudflare Pages 보안 헤더 (frame-ancestors 등 메타
 - 사용자 입력(프로젝트 이름, 메모, 연결 이름 등)도 전부 텍스트 노드로만 넣는다.
 - `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write`는 `js/markdown.js`의 `md()` 한 곳 외에는 쓰지 않는다.
 - CSP(`index.html` 메타): `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:;
-  connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; form-action 'none'`. `unsafe-inline`/`unsafe-eval` 추가 금지.
-  `connect-src`의 `http:`는 테스트용 가짜 LLM 서버(`http://127.0.0.1:4174`, 앱과 포트가 달라 `'self'`가 못 덮는다)와 http Base URL용이다.
+  connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'`. `unsafe-inline`/`unsafe-eval` 추가 금지.
+  `connect-src`의 루프백 http는 테스트용 가짜 LLM 서버(`http://127.0.0.1:4174`, 앱과 포트가 달라 `'self'`가 못 덮는다)용이다.
+  다른 http 호스트는 막는다 (키가 평문으로 나가지 않게). 설정의 Base URL 검사(`okBaseUrl`)도 같은 기준이다.
+- 백업의 Base URL은 플랫폼 공식 주소와 출처가 같을 때만 살리고, 아니면 공식 주소로 되돌린다 (남이 준 백업이 키를 엉뚱한 서버로 보내게 하지 못하게).
 - `<meta name="referrer" content="no-referrer">` + 모든 fetch에 `referrerPolicy: 'no-referrer'`, `credentials: 'omit'`.
 - **API 키를 `console.*`, 에러 메시지, 토스트, 백업(기본값)에 남기지 않는다.** 서버가 돌려준 오류 문구에서도 키는 `***`로 가린다(`redact`).
 - 키는 IndexedDB에 평문 저장된다는 사실을 설정 화면에서 알린다 (공용 PC 금지, 사용량 한도 건 전용 키 권장).

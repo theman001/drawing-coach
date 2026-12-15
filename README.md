@@ -94,7 +94,7 @@ Git 연결 없이 올리려면 `npx wrangler pages deploy . --project-name drawi
 ## 보안 설계 요약
 - AI 응답은 신뢰할 수 없는 입력으로 취급해요. 전부 이스케이프한 뒤 제목·굵게·목록·표·코드·인용만 태그로 되돌리는 **자체 마크다운 렌더러**를 쓰고, 링크와 이미지는 만들지 않아요.
 - 사용자 입력도 전부 텍스트 노드로만 들어가요.
-- CSP 메타 태그: `script-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `img-src 'self' blob: data:`, `connect-src`는 https (+ 개발·테스트용 가짜 LLM 서버를 위한 http). 인라인 스크립트·이벤트 핸들러 속성 없음.
+- CSP 메타 태그: `script-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `img-src 'self' blob: data:`, `connect-src`는 https와 이 기기의 http(`localhost`·`127.0.0.1`, 테스트용)만. 백업에 든 Base URL은 플랫폼 공식 주소가 아니면 공식 주소로 되돌려요. 인라인 스크립트·이벤트 핸들러 속성 없음.
 - 외부 CDN·폰트·분석 도구·트래커 없음. `referrer`는 `no-referrer`.
 - API 키는 콘솔·오류 메시지에 찍지 않고, 서버가 돌려준 오류 문구에 키가 섞여 있으면 `***`로 가려요.
 

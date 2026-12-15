@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
+import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
 import { buildSystemPrompt, parseScore } from '../../js/steps.js';
 
@@ -48,6 +49,27 @@ test('system prompt carries the right reference sheet per step', () => {
   assert.ok(s6.includes('MINE') && !s6.includes('STYLE'));
 });
 
+test('okBaseUrl: https anywhere, plain http only on this device', () => {
+  for (const u of ['https://api.openai.com/v1', 'https://proxy.example:8443', 'http://127.0.0.1:4174/v1', 'http://localhost', 'http://LOCALHOST:11434/v1'])
+    assert.ok(okBaseUrl(u), u);
+  for (const u of ['http://192.168.0.10:11434/v1', 'http://api.openai.com/v1', 'http://localhost.evil.com/v1', 'http://127.0.0.1.evil.com', 'ftp://x', 'https://', 'javascript:alert(1)'])
+    assert.ok(!okBaseUrl(u), u);
+});
+
+test('parseBackup keeps a Base URL only on the platform\'s own server', () => {
+  const conns = (list) => parseBackup(JSON.stringify({ app: 'drawing-coach', version: 1, connections: list, projects: [], images: [], records: [] }));
+  const r = conns([
+    { id: 'a', provider: 'openai', baseUrl: 'https://api.openai.com/v1/' },
+    { id: 'b', provider: 'xai', baseUrl: 'https://evil.example/v1' },
+    { id: 'c', provider: 'gemini', baseUrl: ['https://generativelanguage.googleapis.com/v1beta'] },
+    { id: 'd', provider: 'openai', baseUrl: 'https://api.openai.com.evil.example/v1' },
+  ]);
+  assert.deepEqual(r.connections.map((c) => c.baseUrl), [
+    'https://api.openai.com/v1/', 'https://api.x.ai/v1', 'https://generativelanguage.googleapis.com/v1beta', 'https://api.openai.com/v1',
+  ]);
+  assert.equal(r.rebased, 2); // the empty (non-string) one is a fill-in, not a change worth telling about
+});
+
 test('parseBackup validates and whitelists', () => {
   const ok = parseBackup(JSON.stringify({
     app: 'drawing-coach', version: 1, connections: [
@@ -67,6 +89,8 @@ test('parseBackup validates and whitelists', () => {
   assert.equal(ok.connections[0].imageModel, 'im');
   assert.deepEqual(ok.connections.map((c) => c.id), ['c1']);
   assert.equal(ok.dropped, 3);
+  assert.equal(ok.connections[0].baseUrl, 'https://api.openai.com/v1'); // "https://x" was off the platform's server
+  assert.equal(ok.rebased, 1);
   assert.deepEqual(ok.projects.map((p) => p.connectionId), ['c1', null]); // pointed at a left-out connection
   const gone = parseBackup(JSON.stringify({ app: 'drawing-coach', version: 1, connections: [{ id: 'c2', provider: 'anthropic' }], projects: [], images: [], records: [], meta: [{ key: 'defaultConnectionId', value: 'c2' }] }));
   assert.deepEqual(gone.meta, []);

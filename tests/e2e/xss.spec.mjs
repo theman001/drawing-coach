@@ -55,9 +55,16 @@ test('사용자 입력(프로젝트 이름·연결 이름)도 글자 그대로 �
 test('CSP 메타 태그와 no-referrer가 걸려 있다', async ({ page }) => {
   await page.goto('/');
   const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
-  for (const d of ["script-src 'self'", "object-src 'none'", "base-uri 'none'", "img-src 'self' blob: data:", 'connect-src'])
+  for (const d of ["script-src 'self'", "object-src 'none'", "base-uri 'none'", "img-src 'self' blob: data:", "connect-src 'self' https: http://localhost:* http://127.0.0.1:*;"])
     expect(csp).toContain(d);
   expect(csp).not.toContain('unsafe-inline');
+  expect(csp).not.toContain('unsafe-eval');
+  // plain http to anything but this device is refused by the CSP itself (an API key must not travel in clear text)
+  const blocked = await page.evaluate(() => new Promise((ok) => {
+    document.addEventListener('securitypolicyviolation', (e) => ok(e.blockedURI), { once: true });
+    fetch('http://192.168.0.10:11434/v1/chat/completions', { method: 'POST' }).catch(() => {});
+  }));
+  expect(blocked).toContain('192.168.0.10');
   await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
   // no inline scripts or on* handler attributes in the shell
   expect(await page.locator('script:not([src])').count()).toBe(0);

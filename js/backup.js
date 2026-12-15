@@ -36,6 +36,7 @@ const time = (v) => (Number.isFinite(v) ? v : Date.now());
 const num = (v) => (Number.isFinite(v) ? v : 0);
 const step = (v) => (Number.isInteger(v) && v >= 1 && v <= 6 ? v : fail('단계 번호가 잘못됐어요.'));
 const id = (v, what) => (typeof v === 'string' && ID.test(v) ? v : fail(`${what} id가 잘못됐어요.`));
+const sameOrigin = (url, base) => { try { return new URL(url).origin === new URL(base).origin; } catch { return false; } };
 
 function dataUrlToBlob(url) {
   const comma = url.indexOf(',');
@@ -53,11 +54,20 @@ export function parseBackup(text) {
   if (d?.app !== 'drawing-coach' || d.version !== 1) fail('드로잉 코치 백업(버전 1)이 아니에요.');
   for (const k of ['connections', 'projects', 'images', 'records']) if (!Array.isArray(d[k])) fail(`"${k}" 목록이 없어요.`);
 
-  // connections to platforms this app no longer has (older backups) are left out; everything else still loads
-  const connections = d.connections.filter((c) => providerOf(c?.provider)).map((c) => ({
-    id: id(c.id, '연결'), provider: c.provider, name: str(c.name, 200), model: str(c.model, 200), imageModel: str(c.imageModel, 200),
-    apiKey: str(c.apiKey, 1000), baseUrl: str(c.baseUrl, 1000), createdAt: time(c.createdAt), updatedAt: time(c.updatedAt),
-  }));
+  // connections to platforms this app no longer has (older backups) are left out; everything else still loads.
+  // SECURITY: a Base URL off the platform's own server goes back to the official one — a shared backup must not
+  // aim the key the user types in next (and their drawings) at someone else's server.
+  let rebased = 0;
+  const connections = d.connections.filter((c) => providerOf(c?.provider)).map((c) => {
+    const { base } = providerOf(c.provider);
+    const url = str(c.baseUrl, 1000);
+    const keep = sameOrigin(url, base);
+    if (url && !keep) rebased++;
+    return {
+      id: id(c.id, '연결'), provider: c.provider, name: str(c.name, 200), model: str(c.model, 200), imageModel: str(c.imageModel, 200),
+      apiKey: str(c.apiKey, 1000), baseUrl: keep ? url : base, createdAt: time(c.createdAt), updatedAt: time(c.updatedAt),
+    };
+  });
 
   const cids = new Set(connections.map((c) => c.id));
 
@@ -98,6 +108,6 @@ export function parseBackup(text) {
   const def = Array.isArray(d.meta) ? d.meta.find((m) => m?.key === 'defaultConnectionId' && cids.has(m.value)) : null;
   return {
     connections, projects, images, records, meta: def ? [{ key: def.key, value: def.value }] : [],
-    dropped: d.connections.length - connections.length, // not a store: replaceAll ignores it
+    dropped: d.connections.length - connections.length, rebased, // not stores: replaceAll ignores them
   };
 }
