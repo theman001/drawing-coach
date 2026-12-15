@@ -14,6 +14,9 @@ AI 코치와 함께 좋아하는 그림체를 6단계(수집 → 해부 → 모�
 ## 폴더 구조
 ```
 index.html            앱 셸 (CSP 메타, 내비, 라이트박스 dialog, 토스트 영역)
+manifest.webmanifest  PWA 매니페스트 (홈 화면에 추가: 이름, standalone, 아이콘)
+sw.js                 서비스 워커: 앱 셸 미리 캐시, 같은 출처 GET만 network-first (다른 출처·POST는 안 건드림)
+icons/                PWA·apple-touch 아이콘 PNG (scripts/make-icons.mjs로 생성해 커밋)
 css/style.css         전체 스타일 (라이트/다크, 터치 44px, 반응형)
 js/app.js             해시 라우터: #/settings #/projects #/project/:id/:step #/data
 js/ui.js              h() DOM 헬퍼, toast, filePicker(드래그 앤 드롭), uid
@@ -25,6 +28,7 @@ js/images.js          JPEG 변환(긴 변 1568px, 품질 0.9, 흰 배경), objec
 js/backup.js          JSON 백업 생성/검증
 js/views/*.js         settings, projects, project(6단계 화면), data
 scripts/serve.mjs     개발·테스트용 정적 서버 (node만 있으면 됨)
+scripts/make-icons.mjs 개발용: Playwright Chromium canvas로 아이콘 PNG를 그린다 (도형만, 이모지 금지)
 tests/unit/           Node 내장 테스트 (마크다운, 점수 파서, 백업 검증, 시스템 프롬프트)
 tests/e2e/            Playwright 스펙 (Chromium 데스크톱 + WebKit iPad)
 tests/fake-llm.mjs    OpenAI/Anthropic/Gemini 형식을 흉내 내는 가짜 LLM 서버 (CORS 포함)
@@ -39,6 +43,7 @@ _headers              Cloudflare Pages 보안 헤더 (frame-ancestors 등 메타
 - 새 AI 플랫폼은 `js/llm.js`의 `PROVIDERS`/`BUILD`/`PARSE`에 추가한다 (스킬 `add-llm-provider` 참고).
 - 화면이 데이터를 바꾸면 `ctx.refresh()`로 다시 그린다. 상태 관리 라이브러리를 만들지 않는다.
 - 필요 없는 추상화·설정·파일을 만들지 않는다. 짧고 지루한 코드가 좋다.
+- 앱 셸 파일을 추가·이름 변경하면 `sw.js`의 캐시 목록(`SHELL`)과 버전(`VERSION`)을 같이 바꾼다.
 
 ## 보안 규칙
 - **AI 응답은 신뢰할 수 없는 입력.** 원문을 `innerHTML`에 넣지 않는다. `js/markdown.js`의 `md()`만 쓴다.
@@ -69,6 +74,7 @@ npm start                       # http://127.0.0.1:4173 로 앱 실행
   `fake-server.spec.mjs`는 `tests/fake-llm.mjs`(4174 포트)로 실제 CORS 왕복을 검증한다.
 - 대화상자(confirm/prompt)는 클릭 **전에** `page.once('dialog', …)`로 처리한다. `waitForEvent('dialog')` 후 늦게 dismiss하면 간헐적으로 멈춘다.
 - 포트: e2e는 `APP_PORT`(기본 4173)·`FAKE_LLM_PORT`(4174), 스모크는 `SMOKE_PORT`(4183, 가짜 LLM은 +1). 여러 체크아웃을 동시에 돌릴 땐 서로 다르게 준다.
+- 서비스 워커는 e2e에서 기본 차단(`serviceWorkers: 'block'`, WebKit에선 SW가 제어하는 페이지에 page.route 목이 안 걸림). SW는 `pwa.spec.mjs`만 켜서 검증한다.
 - 토스트는 여러 개가 동시에 뜰 수 있으니 `page.locator('.toast', { hasText })`로 찾는다.
 - WebKit(`webkit-ipad` 프로젝트, iPad Pro 11)은 Playwright 기본 컨텍스트가 Safari 비공개 탭처럼 IndexedDB에 Blob을 못 넣어서,
   `helpers.mjs`의 `test`가 영구 프로필로 바꿔 준다. 스펙은 `test`/`expect`를 `./helpers.mjs`에서 가져온다. 실제 iPad 확인은 `docs/ipad-checklist.md`.

@@ -12,10 +12,10 @@ export { expect };
  * The ephemeral `browser.newContext()` is still there for private-browsing tests.
  */
 export const test = base.extend({
-  context: async ({ context, browserName, playwright, headless, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL }, use) => {
+  context: async ({ context, browserName, playwright, headless, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL, serviceWorkers }, use) => {
     if (browserName !== 'webkit') return use(context);
     const dir = await mkdtemp(join(tmpdir(), 'drawing-coach-webkit-'));
-    const ctx = await playwright.webkit.launchPersistentContext(dir, { headless, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL });
+    const ctx = await playwright.webkit.launchPersistentContext(dir, { headless, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL, serviceWorkers });
     await use(ctx);
     await ctx.close();
     await rm(dir, { recursive: true, force: true });

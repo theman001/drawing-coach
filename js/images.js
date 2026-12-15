@@ -41,15 +41,16 @@ export async function saveImages(files, { projectId, step, kind }) {
   return rows;
 }
 
-// object URL cache, released on every route change
+// object URL cache: one URL per image, released once no <img> in the document shows it
 const urlCache = new Map();
 export function imageUrl(img) {
   if (!urlCache.has(img.id)) urlCache.set(img.id, URL.createObjectURL(img.blob));
   return urlCache.get(img.id);
 }
-export function revokeAll() {
-  urlCache.forEach((u) => URL.revokeObjectURL(u));
-  urlCache.clear();
+/** Call after the view is swapped in. Revoking before that raced lazy thumbnails of the old view. */
+export function pruneUrls() {
+  const shown = new Set([...document.querySelectorAll('img')].map((i) => i.src));
+  for (const [id, url] of urlCache) if (!shown.has(url)) { URL.revokeObjectURL(url); urlCache.delete(id); }
 }
 
 /** Clickable thumbnail that opens the lightbox. */

@@ -1,5 +1,5 @@
 import { getAll } from './db.js';
-import { initLightbox, revokeAll } from './images.js';
+import { initLightbox, pruneUrls } from './images.js';
 import { h } from './ui.js';
 import { settingsView } from './views/settings.js';
 import { projectsView } from './views/projects.js';
@@ -27,7 +27,6 @@ async function render({ keepScroll = false } = {}) {
     return;
   }
   const [re, view, nav, title] = route;
-  revokeAll();
   let el;
   try {
     el = await view(hash.match(re).slice(1), { refresh: () => render({ keepScroll: true }) });
@@ -38,6 +37,7 @@ async function render({ keepScroll = false } = {}) {
   if (my !== seq || !el) return; // a newer navigation won, or the view redirected
   const y = window.scrollY;
   main.replaceChildren(el);
+  pruneUrls();
   document.title = `${title} · 드로잉 코치`;
   document.querySelectorAll('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === nav));
   if (keepScroll) window.scrollTo(0, y);
@@ -47,3 +47,7 @@ async function render({ keepScroll = false } = {}) {
 initLightbox();
 window.addEventListener('hashchange', () => render());
 render();
+
+// Offline app shell (sw.js). navigator.serviceWorker only exists in secure contexts (https, localhost),
+// so a plain-http LAN address quietly skips this. A failed registration never blocks the app.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('서비스 워커 등록 실패:', e));

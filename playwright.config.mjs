@@ -12,6 +12,10 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${APP_PORT}`,
     trace: 'retain-on-failure',
+    // sw.js would control the page after the first load, and in WebKit page.route then never sees the
+    // page's requests (even ones the SW passes through), so every LLM mock breaks. Specs mock with
+    // page.route, so SWs are off by default; tests/e2e/pwa.spec.mjs turns them back on.
+    serviceWorkers: 'block',
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
