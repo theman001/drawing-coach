@@ -172,19 +172,14 @@ function httpError(status, json, raw, cfg) {
   return new LLMError(`요청이 거절됐어요 (HTTP ${status}). 모델이 이미지를 지원하는지, 설정이 맞는지 확인해 주세요.${tail}`, 'bad_request');
 }
 
-export async function callLLM(cfg, { system = '', text = '', images = [] } = {}, { timeoutMs = TIMEOUT_MS, onDelta } = {}) {
-  const prov = providerOf(cfg?.provider);
-  if (!prov) throw new LLMError('알 수 없는 플랫폼이에요. 설정에서 연결을 다시 확인해 주세요.', 'config');
-  if (!cfg.model) throw new LLMError('모델명이 비어 있어요. 설정에서 모델을 골라 주세요.', 'config');
-  if (!cfg.apiKey) throw new LLMError('API 키가 비어 있어요. 설정에서 키를 넣어 주세요 🔑', 'auth');
-
-  const imgs = await Promise.all(images.map(blobToPart));
-  const base = (cfg.baseUrl || prov.base).trim().replace(/\/+$/, '');
-  const stream = typeof onDelta === 'function';
-  const req = BUILD[prov.format]({ base, cfg, system, text, imgs, stream });
+/**
+ * POST `req` with a timeout, run `read(res, alive)` on the response and map every failure to an LLMError.
+ * `alive()` re-arms the timeout (streams call it on every chunk, so only silence times out).
+ * errCfg is what error messages talk about (key to redact, model name to blame).
+ */
+async function send(errCfg, req, timeoutMs, read) {
   const ctrl = new AbortController();
   let timer;
-  // Plain requests get timeoutMs in total. Streams re-arm on every chunk, so only silence times out.
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), timeoutMs); };
   alive();
   try {
@@ -197,19 +192,7 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
       credentials: 'omit',
       cache: 'no-store',
     });
-    let out;
-    if (stream && res.ok && !/json/i.test(res.headers.get('content-type') || '')) {
-      out = await readSSE(res, prov.format, cfg, onDelta, alive);
-    } else { // not streaming, an HTTP error, or a server that ignored stream:true
-      const raw = await res.text();
-      let json;
-      try { json = JSON.parse(raw); } catch { /* non-JSON body */ }
-      if (!res.ok) throw httpError(res.status, json, raw, cfg);
-      out = PARSE[prov.format](json);
-    }
-    out = String(out || '').trim();
-    if (!out) throw new LLMError('AI가 빈 답장을 보냈어요 🤔 안전 필터에 걸렸거나 모델이 이 요청을 못 다루는 것 같아요.', 'empty');
-    return out;
+    return await read(res, alive);
   } catch (e) {
     if (e instanceof LLMError) throw e;
     if (e?.name === 'AbortError')
@@ -222,6 +205,99 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
     clearTimeout(timer);
     ctrl.abort(); // stop a stream we bailed out of; no-op once the body is read
   }
+}
+
+/** Whole body as JSON; an HTTP error becomes the friendly LLMError. */
+async function readJson(res, errCfg) {
+  const raw = await res.text();
+  let json;
+  try { json = JSON.parse(raw); } catch { /* non-JSON body */ }
+  if (!res.ok) throw httpError(res.status, json, raw, errCfg);
+  return json;
+}
+
+/** Platform known, model chosen, key present (in that order). `modelMsg` is the complaint for an empty model. */
+function checkConn(cfg, prov, model, modelMsg) {
+  if (!prov) throw new LLMError('알 수 없는 플랫폼이에요. 설정에서 연결을 다시 확인해 주세요.', 'config');
+  if (!model) throw new LLMError(modelMsg, 'config');
+  if (!cfg.apiKey) throw new LLMError('API 키가 비어 있어요. 설정에서 키를 넣어 주세요 🔑', 'auth');
+}
+
+const baseOf = (cfg, prov) => (cfg.baseUrl || prov.base).trim().replace(/\/+$/, '');
+
+export async function callLLM(cfg, { system = '', text = '', images = [] } = {}, { timeoutMs = TIMEOUT_MS, onDelta } = {}) {
+  const prov = providerOf(cfg?.provider);
+  checkConn(cfg, prov, cfg?.model, '모델명이 비어 있어요. 설정에서 모델을 골라 주세요.');
+
+  const imgs = await Promise.all(images.map(blobToPart));
+  const stream = typeof onDelta === 'function';
+  const req = BUILD[prov.format]({ base: baseOf(cfg, prov), cfg, system, text, imgs, stream });
+  const out = await send(cfg, req, timeoutMs, async (res, alive) => {
+    if (stream && res.ok && !/json/i.test(res.headers.get('content-type') || ''))
+      return readSSE(res, prov.format, cfg, onDelta, alive);
+    // not streaming, an HTTP error, or a server that ignored stream:true
+    return PARSE[prov.format](await readJson(res, cfg));
+  });
+  const reply = String(out || '').trim();
+  if (!reply) throw new LLMError('AI가 빈 답장을 보냈어요 🤔 안전 필터에 걸렸거나 모델이 이 요청을 못 다루는 것 같아요.', 'empty');
+  return reply;
+}
+
+// ---------- image generation ----------
+// Checked against each platform's docs on 2026-12-15 (re-check parameters when adding a platform):
+//   OpenAI  POST {base}/images/generations {model,prompt,n,size} → data[0].b64_json (GPT image models take no response_format)
+//   xAI     same path and shape + response_format:"b64_json" (a URL would mean a second request to another host)
+//   Gemini  POST {base}/models/{model}:generateContent with generationConfig.responseModalities → parts[].inlineData.data
+const IMAGE_BUILD = {
+  openai: ({ base, cfg, prompt }) => ({
+    url: `${base}/images/generations`,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+    // ponytail: fixed 1024x1024, one image. Add size/quality options if practice sheets need other shapes.
+    body: { model: cfg.imageModel, prompt, n: 1, size: '1024x1024', ...(cfg.provider === 'xai' ? { response_format: 'b64_json' } : {}) },
+  }),
+  gemini: ({ base, cfg, prompt }) => ({
+    url: `${base}/models/${encodeURIComponent(cfg.imageModel.replace(/^models\//, ''))}:generateContent`,
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey },
+    body: { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } },
+  }),
+};
+
+/** base64 of the generated image in a response, or ''. */
+export function parseImage(format, json) {
+  if (format === 'gemini') {
+    for (const p of json?.candidates?.[0]?.content?.parts || []) {
+      const d = (p?.inlineData || p?.inline_data)?.data;
+      if (d) return d;
+    }
+    return '';
+  }
+  return json?.data?.[0]?.b64_json || '';
+}
+
+/** MIME type from the first bytes (never from what the server says). Only PNG, JPEG and WebP; no SVG, no GIF. */
+export function sniffImage(b) {
+  const at = (i, s) => [...s].every((c, k) => b[i + k] === c.charCodeAt(0));
+  if (b[0] === 0x89 && at(1, 'PNG')) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (at(0, 'RIFF') && at(8, 'WEBP')) return 'image/webp';
+  return null;
+}
+
+const MAX_IMAGE_B64 = 30_000_000; // chars (~22 MB of image)
+
+/** One picture from the connection's image model. Resolves with a Blob that is verified to be PNG/JPEG/WebP. */
+export async function generateImage(cfg, { prompt = '' } = {}, { timeoutMs = TIMEOUT_MS } = {}) {
+  const prov = providerOf(cfg?.provider);
+  checkConn(cfg, prov, cfg?.imageModel, '이미지 생성 모델이 비어 있어요. 설정에서 이미지 생성 모델을 골라 주세요 🎨');
+
+  const req = IMAGE_BUILD[prov.format]({ base: baseOf(cfg, prov), cfg, prompt });
+  const errCfg = { ...cfg, model: cfg.imageModel }; // 404 etc. should blame the image model
+  const b64 = await send(errCfg, req, timeoutMs, async (res) => parseImage(prov.format, await readJson(res, errCfg)));
+  if (!b64) throw new LLMError('이미지를 받지 못했어요 🤔 안전 필터에 걸렸거나 이 모델이 그림을 못 만든 것 같아요. 설명을 바꿔 다시 시도해 주세요.', 'empty');
+  const bytes = b64.length > MAX_IMAGE_B64 ? null : (() => { try { return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { return null; } })();
+  const type = bytes && sniffImage(bytes);
+  if (!type) throw new LLMError('받은 파일이 올바른 이미지(PNG/JPEG/WebP)가 아니라서 버렸어요 🧹 다시 시도해 주세요.', 'bad_image');
+  return new Blob([bytes], { type });
 }
 
 /** Short round trip for the "연결 테스트" button. */
