@@ -5,6 +5,8 @@ import { fmtBytes, h, section, toast } from '../ui.js';
 export async function dataView(_, ctx) {
   const [projects, images, records, conns] = await Promise.all(['projects', 'images', 'records', 'connections'].map(getAll));
   const storage = navigator.storage;
+  // opened from the home screen icon? (iOS Safari only reports navigator.standalone)
+  const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
   // ---------- storage ----------
   const usage = h('div', {});
@@ -86,6 +88,8 @@ export async function dataView(_, ctx) {
     section('저장 공간',
       h('p', { class: 'muted' }, `프로젝트 ${projects.length}개 · 이미지 ${images.length}장 · AI 기록 ${records.length}개 · 연결 ${conns.length}개`),
       usage,
+      !installed && h('p', { class: 'hint', id: 'install-tip' },
+        '📲 iPad Safari에서 공유 버튼 → "홈 화면에 추가"를 해 두면 앱처럼 열리고, 데이터도 더 잘 지켜져요. 인터넷이 끊겨도 앱 화면은 열려요. 단, 홈 화면 앱은 Safari와 저장 공간이 따로라서 지금 데이터는 백업 → 앱에서 불러오기로 옮겨 주세요.'),
       h('p', { class: 'hint' }, '모든 데이터는 이 브라우저 안(IndexedDB)에만 있어요. 브라우저 데이터를 지우거나 기기를 바꾸면 사라지니, 백업을 자주 해 주세요.')),
     section('백업 내보내기',
       h('p', { class: 'muted' }, '프로젝트, 이미지, AI 기록, 연결을 JSON 파일 하나로 내려받아요. API 키는 기본으로 빼고 저장해요.'),
