@@ -83,6 +83,25 @@ export function buildSystemPrompt(project, n) {
   return parts.join('\n\n');
 }
 
+/**
+ * System prompt for the call that writes an image-model brief (4·5단계 연습 그림). It is NOT the coach chat:
+ * COACH_PRINCIPLES forbids generating pictures, this call only writes the text for practice material.
+ */
+export const IMAGE_BRIEF_RULES = `너는 드로잉 학습자가 따라 그릴 연습 재료의 이미지 지시문을 쓰는 사람이야.
+- 완성된 작품이 아니라, 학습자가 보고 따라 그릴 소재·연습용 시각 자료를 만든다.
+- 아래 스타일 시트의 규칙(선, 비율, 명암, 색, 질감)을 지시문에 구체적으로 반영한다.
+- 학습자가 정한 약점 또는 그릴 대상을 그림의 중심에 둔다.
+- 지시문은 영어 평문으로, 120단어 이내로 쓴다. 인사말·설명·마크다운 없이 지시문만 출력한다.`;
+
+export function buildImageBriefPrompt(project, n) {
+  const parts = [IMAGE_BRIEF_RULES];
+  if (project.goal?.trim()) parts.push(`## 학습 목표\n${project.goal.trim()}`);
+  if (project.styleDesc?.trim()) parts.push(`## 그림체 설명\n${project.styleDesc.trim()}`);
+  if (project.styleSheet?.trim()) parts.push(`## 스타일 시트\n${project.styleSheet.trim()}`);
+  parts.push(`## 이번 단계: ${n}. ${stepOf(n)?.title ?? ''}`);
+  return parts.join('\n\n');
+}
+
 const memoLine = (memo) => (memo?.trim() ? `\n학습자 메모: ${memo.trim()}\n` : '');
 
 /** User-message prompts, keyed by record kind. */
@@ -125,6 +144,20 @@ ${assignment}
 스타일 시트와 얼마나 일치하는지 채점해 줘. 잘 맞은 규칙 1개, 어긋난 규칙 1~2개와 고치는 법을 알려 줘.
 마지막 줄에는 반드시 "점수: N/10" 형식으로 0~10 사이 정수를 적어.`,
 
+  // 연습 그림: 이 사용자 메시지로 이미지 지시문을 받는다 (시스템 프롬프트는 buildImageBriefPrompt)
+  practiceImage4: ({ feedback, assignment, focus }) => `내가 연습할 그림 한 장의 이미지 지시문을 써 줘.
+${focus?.trim()
+    ? `집중할 약점: ${focus.trim()}`
+    : assignment
+      ? `최근에 받은 드릴 과제야. 이 중 가장 급한 약점 하나를 겨냥해 줘.\n\n${assignment}`
+      : feedback.length
+        ? `최근 피드백이야. 반복되는 약점 하나를 겨냥해 줘.\n\n${feedback.map((f, i) => `### 피드백 ${i + 1}\n${f}`).join('\n\n')}`
+        : '아직 피드백이 없어. 스타일 시트에서 초보자가 가장 놓치기 쉬운 규칙 하나를 겨냥해 줘.'}
+그 약점을 반복 연습하기 좋은 소재(자세, 각도, 소품 등)를 스타일 시트의 그림체로 보여 줘.`,
+
+  practiceImage5: ({ subject, rules }) => `이 그림체로 "${subject}"을(를) 그리려고 해. 내가 따라 그릴 소재 그림 한 장의 이미지 지시문을 써 줘.${rules ? `\n참고한 적용 규칙:\n${rules}\n` : ''}
+이 대상의 형태와 자세를 파악하기 쉽게, 스타일 시트의 그림체로 보여 줘.`,
+
   ownCheck: ({ count, memo }) => `첨부한 ${count}장은 내 스타일 시트로 새로 그린 그림들이야.${memoLine(memo)}
 내 시트를 기준으로 그림들 사이의 일관성을 체크해 줘. 아래 세 제목을 그대로 써:
 ## 흔들리는 항목
@@ -138,7 +171,7 @@ export const FEEDBACK_KINDS = ['copyFeedback', 'drillCheck', 'varyScore', 'ownCh
 
 export const KIND_LABEL = {
   dissect: '그림체 해부', copyFeedback: '모작 피드백', drillAssign: '드릴 과제', drillCheck: '과제 결과 확인',
-  varyRules: '적용 규칙', varyScore: '일치도 채점', ownCheck: '일관성 체크',
+  varyRules: '적용 규칙', varyScore: '일치도 채점', ownCheck: '일관성 체크', practiceImage: '연습 그림',
 };
 
 /** Last "점수: N/10" in the text, clamped to 0..10; null when absent. */

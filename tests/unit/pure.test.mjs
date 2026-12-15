@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { buildSystemPrompt, parseScore } from '../../js/steps.js';
+import { buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -107,4 +107,27 @@ test('parseBackup validates and whitelists', () => {
   assert.throws(bad({ images: [{ id: 'i1', projectId: 'nope', step: 1, dataUrl: 'data:image/png;base64,AA==' }] }), /없는 프로젝트/);
   assert.throws(bad({ projects: [{ id: '../x' }] }), /id/);
   assert.throws(() => parseBackup('{'), /JSON/);
+});
+
+test('이미지 지시문 프롬프트: 스타일 시트·목표를 담고, 코치 대화용 "그림을 생성하지 않는다" 원칙은 섞지 않는다', () => {
+  const p = { goal: '동화풍 캐릭터', styleDesc: '', styleSheet: '| 항목 | 규칙 |\n| 비율 | 1:5 |', mySheet: '' };
+  for (const n of [4, 5]) {
+    const sys = buildImageBriefPrompt(p, n);
+    assert.ok(sys.includes('| 비율 | 1:5 |') && sys.includes('동화풍 캐릭터'));
+    assert.ok(sys.includes(IMAGE_BRIEF_RULES) && !sys.includes('그림을 생성하거나'));
+  }
+  assert.match(IMAGE_BRIEF_RULES, /영어/);
+  assert.match(IMAGE_BRIEF_RULES, /따라 그릴/); // 완성작이 아니라 연습 재료
+  assert.equal(KIND_LABEL.practiceImage, '연습 그림');
+});
+
+test('practiceImage 사용자 메시지: 4단계는 집중 약점 > 최근 과제 > 피드백 순, 5단계는 대상과 적용 규칙', () => {
+  const base = { feedback: ['눈꼬리가 낮아요'], assignment: '1. 외곽선 굵기', focus: '' };
+  assert.match(PROMPTS.practiceImage4(base), /1\. 외곽선 굵기/);
+  assert.match(PROMPTS.practiceImage4({ ...base, focus: '손 비율' }), /손 비율/);
+  assert.match(PROMPTS.practiceImage4({ feedback: ['눈꼬리가 낮아요'], assignment: '', focus: '' }), /눈꼬리가 낮아요/);
+  assert.match(PROMPTS.practiceImage4({ feedback: [], assignment: '', focus: '' }), /스타일 시트/);
+  const five = PROMPTS.practiceImage5({ subject: '자전거 타는 할머니', rules: '1. 외곽선 1.5배' });
+  assert.ok(five.includes('자전거 타는 할머니') && five.includes('1. 외곽선 1.5배'));
+  assert.ok(!PROMPTS.practiceImage5({ subject: '고양이', rules: '' }).includes('undefined'));
 });
