@@ -274,8 +274,22 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
 .step-pill[aria-current] { box-shadow: 0 0 0 2px var(--text) inset; }
 .step-pill[aria-current] .step-num { background: var(--yellow); color: #1b1b1f; }
 .step-title { font-size: 0.95rem; }
+.step-badge { display: none; margin-left: auto; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); font-size: 0.78rem; font-weight: 800; }
+.learn { display: flex; flex-direction: column; gap: 16px; }
+.learn-main { min-width: 0; }
+/* 넓은 화면: 단계 목록을 왼쪽 세로 열로. 좁으면 위쪽 가로 막대(위 규칙) 그대로 */
+@media (min-width: 900px) {
+  .learn { display: grid; grid-template-columns: 240px minmax(0, 1fr); align-items: start; gap: 24px; }
+  .stepper-wrap { position: sticky; top: 76px; overflow: visible; margin: 0; padding: 0; }
+  .stepper { flex-direction: column; gap: 6px; }
+  .stepper li { flex: none; }
+  .step-pill { background: transparent; }
+  .step-pill:hover { background: var(--surface-2); }
+  .step-pill[aria-current] { background: var(--surface); box-shadow: none; }
+  .step-pill[aria-current] .step-title { font-weight: 900; }
+  .step-badge { display: inline-block; }
+}
 
-.guide-card { box-shadow: 6px 0 0 var(--accent) inset; }
 .guide { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
 .guide dt { font-weight: 800; color: var(--accent); }
 .guide dd { margin: 0; }

@@ -377,7 +377,8 @@ export async function projectView([id, stepStr], ctx) {
   const stepper = h('ol', { class: 'stepper' }, STEPS.map((s) => h('li', {},
     h('a', { href: `#/project/${id}/${s.n}`, class: `step-pill${project.done[s.n] ? ' done' : ''}`, 'aria-current': s.n === n ? 'step' : null },
       h('span', { class: 'step-num', 'aria-hidden': 'true' }, project.done[s.n] ? '✓' : s.n),
-      h('span', { class: 'step-title' }, s.title, project.done[s.n] && h('span', { class: 'visually-hidden' }, ' (완료)'))))));
+      h('span', { class: 'step-title' }, s.title, project.done[s.n] && h('span', { class: 'visually-hidden' }, ' (완료)')),
+      project.done[s.n] && h('span', { class: 'step-badge', 'aria-hidden': 'true' }, '완료')))));
 
   const doneToggle = h('input', { type: 'checkbox', id: 'step-done', checked: !!project.done[n] });
   doneToggle.addEventListener('change', async () => {
@@ -411,10 +412,8 @@ export async function projectView([id, stepStr], ctx) {
       conns.length
         ? h('label', { class: 'conn-pick' }, h('span', { class: 'muted small' }, 'AI 연결'), connSelect)
         : h('a', { href: '#/settings', class: 'btn small' }, '⚙️ AI 연결 등록하기')),
-    h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, stepper),
-    guide,
-    ...WORK[step.key](),
-    records_,
-    nav);
+    h('div', { class: 'learn' },
+      h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, stepper),
+      h('div', { class: 'stack learn-main' }, guide, ...WORK[step.key](), records_, nav)));
   return view;
 }
