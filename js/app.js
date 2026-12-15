@@ -1,12 +1,13 @@
-import { getAll } from './db.js';
 import { initLightbox, pruneUrls } from './images.js';
 import { h } from './ui.js';
+import { homeView } from './views/home.js';
 import { settingsView } from './views/settings.js';
 import { projectsView } from './views/projects.js';
 import { projectView } from './views/project.js';
 import { dataView } from './views/data.js';
 
 const ROUTES = [
+  [/^(?:#\/?)?$/, homeView, 'home', '홈'],
   [/^#\/settings$/, settingsView, 'settings', '설정'],
   [/^#\/projects$/, projectsView, 'projects', '프로젝트'],
   [/^#\/project\/([\w-]+)(?:\/(\d+))?$/, projectView, 'projects', '프로젝트'],
@@ -21,9 +22,7 @@ async function render({ keepScroll = false } = {}) {
   const hash = location.hash;
   const route = ROUTES.find(([re]) => re.test(hash));
   if (!route) {
-    // first visit with no connection → settings with the welcome card
-    const hasConn = (await getAll('connections')).length > 0;
-    location.replace(hash && hash !== '#/' && hash !== '#' ? '#/projects' : hasConn ? '#/projects' : '#/settings');
+    location.replace('#/'); // unknown hash → home
     return;
   }
   const [re, view, nav, title] = route;

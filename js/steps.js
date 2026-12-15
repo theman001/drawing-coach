@@ -8,6 +8,14 @@ export const COACH_PRINCIPLES = `너는 그림체 학습을 돕는 드로잉 코
 - 해부학 지적 중 확신이 낮은 것은 문장 끝에 "(확인 필요)"를 붙인다.
 - 답변은 한국어 마크다운으로 쓴다. 제목, 굵게, 목록, 표, 인용, 코드만 쓰고 링크·이미지·HTML은 쓰지 않는다.`;
 
+/** 홈 화면에 보여 주는 코치 원칙 요약 (위 COACH_PRINCIPLES와 같은 내용을 사람 말로). */
+export const COACH_RULES = [
+  ['대신 그려 주지 않아요', '관찰 포인트와 고치는 방법만 알려 줘요. 손은 내가 움직여요.'],
+  ['한 번에 1~2개만', '효과가 가장 큰 것부터 짚어요. 한꺼번에 다 고치려 하지 않아요.'],
+  ['칭찬은 짧게, 한 문장', '잘한 점은 가볍게 짚고, 다음에 고칠 것에 집중해요.'],
+  ['확신이 낮으면 솔직하게', '해부학 지적이 불확실하면 "(확인 필요)"라고 적어요.'],
+];
+
 /**
  * auto: completion is computed from data (step 1: refs ≥ 1, step 2: style sheet saved).
  * Otherwise the learner ticks "완료" themselves; `recommend` is the hint shown next to it.

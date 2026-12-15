@@ -75,8 +75,10 @@ async function drawings(count, seed = 0) {
 
 let projectId;
 try {
-  await step('첫 접속 → 설정 + 환영 카드', async () => {
+  await step('첫 접속 → 홈 → 설정 + 환영 카드', async () => {
     await page.goto(APP);
+    await page.locator('#start-cta').waitFor();
+    await page.click('#start-cta');
     await page.waitForURL(/#\/settings$/);
     await page.getByRole('heading', { name: /어서 와요/ }).waitFor();
     await mkdir(OUT, { recursive: true });
@@ -131,7 +133,7 @@ try {
 
   await step('토스트 자동 사라짐', () => page.waitForFunction(() => !document.querySelector('#toasts').children.length, null, { timeout: 10_000 }));
 
-  const screens = { settings: '#/settings', projects: '#/projects', step1: `#/project/${projectId}/1`, step2: `#/project/${projectId}/2`, step5: `#/project/${projectId}/5`, data: '#/data' };
+  const screens = { home: '#/', settings: '#/settings', projects: '#/projects', step1: `#/project/${projectId}/1`, step2: `#/project/${projectId}/2`, step5: `#/project/${projectId}/5`, data: '#/data' };
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const [vpName, vp] of Object.entries(VIEWPORTS)) {

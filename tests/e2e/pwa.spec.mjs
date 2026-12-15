@@ -42,12 +42,12 @@ test('sw.js 캐시 목록에 앱 셸 파일(js·css)이 빠짐없이 있다', ()
 
 test('서비스 워커가 페이지를 제어하고, 오프라인에서 새로고침해도 앱 셸이 뜬다', async ({ page, context }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /어서 와요/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('6단계로');
   await swControlled(page);
 
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByRole('heading', { name: /어서 와요/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('6단계로');
   await page.goto('/#/projects'); // same document: hash route only
   await expect(page.getByRole('heading', { name: /내 프로젝트/ })).toBeVisible();
   await page.goto('/index.html#/projects'); // full navigation to a URL that isn't precached → falls back to ./

@@ -359,3 +359,39 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
   .thumbs { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* ---------- home ---------- */
+.home { gap: 40px; word-break: keep-all; }
+.hero { display: grid; gap: 24px; align-items: center; padding-top: 16px; }
+.hero h1 { font-size: clamp(2.2rem, 7vw, 3.8rem); line-height: 1.15; margin: 0 0 16px; }
+.hl-wrap { white-space: nowrap; }
+.hl { background: linear-gradient(transparent 60%, var(--yellow) 60%); }
+.lead { font-size: 1.1rem; max-width: 34em; margin: 0 0 20px; }
+.btn.big { min-height: 56px; padding: 0 32px; font-size: 1.1rem; }
+.journey-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; list-style: none; margin: 14px 0; padding: 0; font-weight: 800; }
+.journey-steps li { display: flex; align-items: center; gap: 8px; }
+.journey-steps .done .step-num { background: var(--text); color: var(--bg); }
+.journey-steps .now .step-num { background: var(--yellow); color: #1b1b1f; }
+.step-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; list-style: none; margin: 0; padding: 0; }
+.step-cards h3 { margin: 10px 0 4px; font-size: 1.15rem; }
+.step-cards p { margin: 0; color: var(--muted); }
+.step-table { width: 100%; border-collapse: collapse; }
+.step-table th, .step-table td { padding: 12px 10px; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
+.step-table thead th { border-top: 0; color: var(--muted); font-size: 0.85rem; }
+.step-table ul { margin: 0; padding-left: 1.1em; }
+.principles { padding: 32px 24px; border-radius: var(--radius); background: #1b1b1f; color: #f4f3ee; }
+@media (prefers-color-scheme: dark) { .principles { background: #2a2a33; } }
+.principles h2 { margin-top: 0; }
+.principles ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; list-style: none; margin: 0; padding: 0; }
+.principles li { display: flex; flex-direction: column; gap: 6px; }
+.principles li span { color: #c9c8d0; }
+@media (min-width: 900px) { .hero { grid-template-columns: 1.3fr 1fr; gap: 48px; } }
+@media (max-width: 640px) {
+  .home { gap: 28px; }
+  .journey-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .step-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .step-table, .step-table tbody, .step-table tr, .step-table th, .step-table td { display: block; }
+  .step-table tr { padding: 10px 0; border-top: 1px solid var(--line); }
+  .step-table th, .step-table td { border: 0; padding: 2px 0; }
+  .step-table td::before { content: attr(data-label); display: block; font-size: 0.8rem; font-weight: 800; color: var(--accent); }
+}
