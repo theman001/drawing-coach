@@ -1,0 +1,101 @@
+import { buildBackup, parseBackup } from '../backup.js';
+import { clearAll, getAll, replaceAll } from '../db.js';
+import { fmtBytes, h, section, toast } from '../ui.js';
+
+export async function dataView(_, ctx) {
+  const [projects, images, records, conns] = await Promise.all(['projects', 'images', 'records', 'connections'].map(getAll));
+  const storage = navigator.storage;
+
+  // ---------- storage ----------
+  const usage = h('div', {});
+  if (storage?.estimate) {
+    const { usage: used = 0, quota = 0 } = await storage.estimate();
+    const persisted = storage.persisted ? await storage.persisted() : false;
+    usage.append(
+      h('p', {}, `사용 중 ${fmtBytes(used)} / 브라우저가 허락한 공간 ${fmtBytes(quota)}`),
+      h('progress', { max: quota || 1, value: used, 'aria-label': '저장 공간 사용량' }),
+      h('p', { class: persisted ? 'status ok' : 'muted' }, persisted
+        ? '✅ 영구 저장이 켜져 있어요. 브라우저가 공간이 부족해도 마음대로 지우지 않아요.'
+        : '영구 저장이 꺼져 있어요. 기기 공간이 부족하면 브라우저가 데이터를 지울 수도 있어요.'),
+      !persisted && storage.persist && h('button', { type: 'button', class: 'btn', onclick: async () => {
+        const ok = await storage.persist();
+        toast(ok ? '영구 저장을 허락받았어요 🛡️' : '브라우저가 거절했어요 😢 Safari는 홈 화면에 추가한 뒤 다시 시도하면 잘 돼요.', ok ? 'success' : 'warn');
+        ctx.refresh();
+      } }, '🛡️ 영구 저장 요청'));
+  } else {
+    usage.append(h('p', { class: 'muted' }, '이 브라우저(또는 http 주소)에서는 저장 공간 정보를 볼 수 없어요.'));
+  }
+
+  // ---------- export ----------
+  const includeKeys = h('input', { type: 'checkbox', id: 'backup-include-keys' });
+  const exportBtn = h('button', { type: 'button', class: 'btn primary', id: 'backup-export' }, '⬇️ 백업 파일 내려받기');
+  exportBtn.addEventListener('click', async () => {
+    if (includeKeys.checked && !confirm('API 키가 백업 파일에 평문으로 들어가요. 파일을 안전한 곳에만 보관할 거죠?')) return;
+    exportBtn.disabled = true;
+    try {
+      const data = await buildBackup({ includeKeys: includeKeys.checked });
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+      const a = h('a', { href: url, download: `drawing-coach-backup-${new Date().toISOString().slice(0, 10)}.json` });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      toast('백업 파일을 만들었어요 📦', 'success');
+    } catch (e) {
+      toast(`백업을 만들지 못했어요: ${e.message}`, 'error');
+    } finally {
+      exportBtn.disabled = false;
+    }
+  });
+
+  // ---------- import ----------
+  const importInput = h('input', { type: 'file', accept: '.json,application/json', id: 'backup-import' });
+  const importStatus = h('p', { class: 'status', role: 'status' });
+  importInput.addEventListener('change', async () => {
+    const file = importInput.files[0];
+    if (!file) return;
+    try {
+      const data = parseBackup(await file.text());
+      const missingKeys = data.connections.some((c) => !c.apiKey && c.provider !== 'local');
+      if (!confirm(`백업 내용: 프로젝트 ${data.projects.length}개, 이미지 ${data.images.length}장, AI 기록 ${data.records.length}개, 연결 ${data.connections.length}개\n\n지금 이 브라우저의 데이터를 모두 지우고 백업으로 바꿀까요?`)) {
+        importInput.value = '';
+        return;
+      }
+      await replaceAll(data);
+      toast(missingKeys ? '불러왔어요! 키가 빠진 연결은 설정에서 키를 다시 넣어 주세요 🔑' : '백업을 불러왔어요 🎉', 'success');
+      location.hash = '#/projects';
+    } catch (e) {
+      importStatus.className = 'status error';
+      importStatus.textContent = e.message;
+      importInput.value = '';
+    }
+  });
+
+  // ---------- reset ----------
+  const resetBtn = h('button', { type: 'button', class: 'btn danger', id: 'reset-all' }, '🧨 전체 초기화');
+  resetBtn.addEventListener('click', async () => {
+    if (!confirm('정말 모든 프로젝트, 이미지, AI 기록, 연결을 지울까요? 되돌릴 수 없어요.')) return;
+    if (prompt('마지막 확인이에요. 지우려면 "초기화"라고 입력해 주세요.')?.trim() !== '초기화') return toast('초기화를 취소했어요. 휴, 안전해요 😮‍💨');
+    await clearAll();
+    toast('전부 지웠어요. 새 마음 새 출발! 🌱', 'success');
+    location.hash = '#/settings';
+  });
+
+  return h('div', { class: 'stack' },
+    h('h1', {}, '데이터 💾'),
+    section('저장 공간',
+      h('p', { class: 'muted' }, `프로젝트 ${projects.length}개 · 이미지 ${images.length}장 · AI 기록 ${records.length}개 · 연결 ${conns.length}개`),
+      usage,
+      h('p', { class: 'hint' }, '모든 데이터는 이 브라우저 안(IndexedDB)에만 있어요. 브라우저 데이터를 지우거나 기기를 바꾸면 사라지니, 백업을 자주 해 주세요.')),
+    section('백업 내보내기',
+      h('p', { class: 'muted' }, '프로젝트, 이미지, AI 기록, 연결을 JSON 파일 하나로 내려받아요. API 키는 기본으로 빼고 저장해요.'),
+      h('label', { class: 'check' }, includeKeys, h('span', {}, 'API 키도 포함하기 (파일 관리 주의!)')),
+      h('div', { class: 'row' }, exportBtn)),
+    section('백업 불러오기',
+      h('p', { class: 'muted' }, '드로잉 코치 백업 파일(.json)을 고르면 내용을 확인한 뒤 지금 데이터를 통째로 바꿔요.'),
+      importInput,
+      importStatus),
+    section('전체 초기화',
+      h('p', { class: 'muted' }, '이 브라우저에 저장된 드로잉 코치 데이터를 모두 지워요. 두 번 확인해요.'),
+      h('div', { class: 'row' }, resetBtn)));
+}

@@ -1,0 +1,140 @@
+// Every learning step's copy, completion rule and AI prompt lives in this file.
+// Editing guide: .claude/skills/edit-learning-step/SKILL.md
+
+export const COACH_PRINCIPLES = `너는 그림체 학습을 돕는 드로잉 코치야. 다음 원칙을 꼭 지켜.
+- 대신 그려 주지 않는다. 그림을 생성하거나 완성본을 대신 묘사하지 말고, 학습자가 직접 고칠 수 있게 관찰 포인트와 방법만 알려 준다.
+- 피드백은 한 번에 1~2개만, 효과가 가장 큰 것부터 고른다.
+- 칭찬은 한 문장으로 짧게 한다.
+- 해부학 지적 중 확신이 낮은 것은 문장 끝에 "(확인 필요)"를 붙인다.
+- 답변은 한국어 마크다운으로 쓴다. 제목, 굵게, 목록, 표, 인용, 코드만 쓰고 링크·이미지·HTML은 쓰지 않는다.`;
+
+/**
+ * auto: completion is computed from data (step 1: refs ≥ 1, step 2: style sheet saved).
+ * Otherwise the learner ticks "완료" themselves; `recommend` is the hint shown next to it.
+ * sheet: which reference sheet goes into the system prompt.
+ */
+export const STEPS = [
+  {
+    n: 1, key: 'collect', title: '수집', emoji: '📥', auto: true,
+    goal: '배우고 싶은 그림체의 레퍼런스를 모아요.',
+    todo: ['좋아하는 그림체의 그림을 올려요. 여러 장 한 번에, 끌어다 놓기도 돼요.', '학습 목표와 그림체 설명을 적어 두면 코치가 더 정확해져요. (선택)'],
+    criteria: '레퍼런스 1장 이상 (자동 체크)',
+    role: '',
+  },
+  {
+    n: 2, key: 'dissect', title: '해부', emoji: '🔬', auto: true,
+    goal: '그림체를 따라 그릴 수 있는 규칙으로 쪼개요.',
+    todo: ['분석할 레퍼런스를 골라요. (최대 8장)', 'AI가 만든 규칙 표를 읽고, 내 눈에도 맞는지 검토해요.', '스타일 시트를 직접 다듬어서 저장해요.'],
+    criteria: '스타일 시트 저장 (자동 체크)',
+    role: '이번 단계에서 너는 그림체 분석가야. 관찰한 사실에 근거해서, 따라 그릴 수 있을 만큼 구체적인 규칙으로 표현해.',
+  },
+  {
+    n: 3, key: 'copy', title: '모작', emoji: '✍️', sheet: 'styleSheet',
+    goal: '원본을 따라 그리며 규칙을 손에 익혀요.',
+    todo: ['원본 1장을 고르고, 내 모작을 올려요.', '헷갈렸던 점은 메모로 남겨요. (선택)', '코치가 짚어 준 "다음에 고칠 것"을 다음 모작에 적용해요.'],
+    criteria: '직접 완료 표시 (권장: 모작 5장 이상)',
+    recommend: (s) => `모작 피드백 ${s.copyCount}장 / 권장 5장`,
+    role: '이번 단계는 모작 피드백이야. 스타일 시트를 기준으로 원본과 모작을 비교해.',
+  },
+  {
+    n: 4, key: 'drill', title: '드릴', emoji: '🏋️', sheet: 'styleSheet',
+    goal: '반복되는 약점만 콕 집어서 짧게 연습해요.',
+    todo: ['최근 피드백으로 20분짜리 과제 3개를 받아요.', '과제를 하고 결과를 올려요. (최대 4장)'],
+    criteria: '직접 완료 표시',
+    recommend: (s) => `과제 ${s.drillAssignCount}번 받음 · 결과 확인 ${s.drillCheckCount}번`,
+    role: '이번 단계는 약점 드릴이야. 반복되는 약점을 찾아 짧고 측정 가능한 연습을 설계해.',
+  },
+  {
+    n: 5, key: 'vary', title: '변주', emoji: '🎭', sheet: 'styleSheet',
+    goal: '레퍼런스에 없던 대상을 이 그림체로 그려 봐요.',
+    todo: ['그릴 대상을 적고 적용 규칙을 받아요.', '그린 결과를 올려서 일치도 점수를 받아요.'],
+    criteria: '직접 완료 표시 (권장: 7점 이상 3장)',
+    recommend: (s) => `7점 이상 ${s.highScores}장 / 권장 3장`,
+    role: '이번 단계는 변주야. 새 대상에 스타일 시트를 어떻게 옮길지 돕고, 일치도를 엄정하게 채점해.',
+  },
+  {
+    n: 6, key: 'own', title: '자기화', emoji: '🌱', sheet: 'mySheet',
+    goal: '배운 규칙을 내 것으로 정리하고, 흔들림 없이 쓰는지 확인해요.',
+    todo: ['2단계 스타일 시트를 불러와 내 스타일 시트 v1로 고쳐 써요.', '내 시트로 새 그림 2~4장을 그려 올려요.'],
+    criteria: '직접 완료 표시',
+    role: '이번 단계는 자기화야. 학습자의 "내 스타일 시트"를 기준으로 여러 그림 사이의 일관성을 봐.',
+  },
+];
+
+export const stepOf = (n) => STEPS.find((s) => s.n === n);
+
+/** Common principles + project context + this step's reference sheet. */
+export function buildSystemPrompt(project, n) {
+  const step = stepOf(n);
+  const parts = [COACH_PRINCIPLES];
+  if (project.goal?.trim()) parts.push(`## 학습 목표\n${project.goal.trim()}`);
+  if (project.styleDesc?.trim()) parts.push(`## 그림체 설명\n${project.styleDesc.trim()}`);
+  if (step?.sheet && project[step.sheet]?.trim())
+    parts.push(`## 기준 시트: ${step.sheet === 'mySheet' ? '내 스타일 시트 v1' : '스타일 시트'}\n${project[step.sheet].trim()}`);
+  if (step?.role) parts.push(`## 이번 단계: ${step.n}. ${step.title}\n${step.role}`);
+  return parts.join('\n\n');
+}
+
+const memoLine = (memo) => (memo?.trim() ? `\n학습자 메모: ${memo.trim()}\n` : '');
+
+/** User-message prompts, keyed by record kind. */
+export const PROMPTS = {
+  dissect: ({ count }) => `첨부한 레퍼런스 ${count}장은 내가 배우고 싶은 그림체야. 이 그림체를 따라 그릴 수 있는 규칙으로 분해해 줘.
+
+아래 형식의 표 하나로 정리해: | 항목 | 규칙 | 관찰 근거 |
+- 항목은 선/형태, 비율, 명암, 색, 질감·브러시, 구도·연출 순서로.
+- 항목마다 규칙 2~3개. "외곽선은 안쪽 선보다 1.5배 굵게"처럼 측정하거나 따라 할 수 있게 써.
+표 아래에 "## 가장 먼저 익힐 규칙 3개"를 번호 목록으로 적어.`,
+
+  copyFeedback: ({ memo }) => `첫 번째 이미지는 원본, 두 번째 이미지는 내 모작이야.${memoLine(memo)}
+스타일 시트를 기준으로 원본과 가장 다른 점 2개만 골라 줘. 각각 아래 세 줄로:
+- **위치**: 그림의 어디인지
+- **차이**: 원본과 무엇이 다른지
+- **고치는 법**: 다음 모작에서 바로 해 볼 방법
+마지막 줄은 반드시 "다음에 고칠 것: (한 문장)"으로 끝내.`,
+
+  drillAssign: ({ feedback }) => `${feedback.length
+    ? `아래는 최근에 받은 피드백 ${feedback.length}건이야 (최신순).\n\n${feedback.map((f, i) => `### 피드백 ${i + 1}\n${f}`).join('\n\n')}`
+    : '아직 받은 피드백이 없어. 스타일 시트에서 초보자가 가장 놓치기 쉬운 규칙을 기준으로 해 줘.'}
+
+여기서 반복되는 약점 1~2개를 찾고, 왜 반복되는지 한 줄씩 설명해 줘.
+그다음 20분짜리 연습 과제 3개를 만들어. 과제마다:
+- **목표 약점**
+- **방법**: 타이머 기준 단계 (예: 0~5분 …)
+- **성공 기준**: 결과 그림에서 확인할 수 있는 것`,
+
+  drillCheck: ({ assignment, memo, count }) => `내가 받은 과제는 이거야:
+
+${assignment}
+
+첨부한 ${count}장은 과제 결과야.${memoLine(memo)}
+과제별로 성공 기준을 달성했는지 | 과제 | 판정(달성/부분/미달) | 근거 | 표로 보여 주고, 다음 연습에서 바꿀 점 1~2개를 알려 줘.`,
+
+  varyRules: ({ subject }) => `이 그림체로 "${subject}"을(를) 그리려고 해.
+스타일 시트에서 이 대상에 가장 중요한 **핵심 규칙 3개**와, 이 대상을 그릴 때 **흔한 실수 2개**를 알려 줘. 규칙마다 이 대상에 맞게 어떻게 적용하는지 한 줄씩 덧붙여.`,
+
+  varyScore: ({ subject, rules, memo }) => `첨부한 그림은 이 그림체로 "${subject}"을(를) 그린 결과야.${memoLine(memo)}${rules ? `\n참고한 적용 규칙:\n${rules}\n` : ''}
+스타일 시트와 얼마나 일치하는지 채점해 줘. 잘 맞은 규칙 1개, 어긋난 규칙 1~2개와 고치는 법을 알려 줘.
+마지막 줄에는 반드시 "점수: N/10" 형식으로 0~10 사이 정수를 적어.`,
+
+  ownCheck: ({ count, memo }) => `첨부한 ${count}장은 내 스타일 시트로 새로 그린 그림들이야.${memoLine(memo)}
+내 시트를 기준으로 그림들 사이의 일관성을 체크해 줘. 아래 세 제목을 그대로 써:
+## 흔들리는 항목
+## 잘 지킨 항목
+## 다음에 의식할 규칙
+(다음에 의식할 규칙은 1~2개만)`,
+};
+
+/** Record kinds that count as "feedback" for the drill step. */
+export const FEEDBACK_KINDS = ['copyFeedback', 'drillCheck', 'varyScore', 'ownCheck'];
+
+export const KIND_LABEL = {
+  dissect: '그림체 해부', copyFeedback: '모작 피드백', drillAssign: '드릴 과제', drillCheck: '과제 결과 확인',
+  varyRules: '적용 규칙', varyScore: '일치도 채점', ownCheck: '일관성 체크',
+};
+
+/** Last "점수: N/10" in the text, clamped to 0..10; null when absent. */
+export function parseScore(text) {
+  const all = [...String(text).matchAll(/점수\s*[:：]\s*\**\s*(\d+(?:\.\d+)?)\s*\**\s*\/\s*10/g)];
+  return all.length ? Math.min(10, Math.max(0, Number(all.at(-1)[1]))) : null;
+}

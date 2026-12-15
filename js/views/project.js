@@ -1,0 +1,383 @@
+import { byProject, del, delMany, get, getAll, getMeta, put, resolveConnection } from '../db.js';
+import { saveImages, thumb, imageUrl } from '../images.js';
+import { callLLM, supportsVision } from '../llm.js';
+import { md } from '../markdown.js';
+import { buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROMPTS, STEPS, stepOf } from '../steps.js';
+import { filePicker, fmtDate, h, section, toast, uid } from '../ui.js';
+import { firstOpenStep } from './projects.js';
+
+const byNewest = (a, b) => b.createdAt - a.createdAt;
+const byOldest = (a, b) => a.createdAt - b.createdAt;
+
+export async function projectView([id, stepStr], ctx) {
+  const project = await get('projects', id);
+  if (!project) {
+    return section('프로젝트를 찾을 수 없어요 🤷', h('p', {}, '지워졌거나 주소가 바뀐 것 같아요.'), h('a', { href: '#/projects', class: 'btn' }, '← 프로젝트 목록'));
+  }
+  if (!stepStr) {
+    location.replace(`#/project/${id}/${firstOpenStep(project)?.n ?? 1}`);
+    return null;
+  }
+  const n = Math.min(6, Math.max(1, Number(stepStr)));
+  const step = stepOf(n);
+  project.done ??= {};
+
+  const [images, records, conns, defaultId] = await Promise.all([
+    byProject('images', id), byProject('records', id), getAll('connections'), getMeta('defaultConnectionId'),
+  ]);
+  const imgById = new Map(images.map((i) => [i.id, i]));
+  const refs = images.filter((i) => i.kind === 'ref').sort(byOldest);
+  const recs = records.sort(byNewest);
+  const ofKind = (k) => recs.filter((r) => r.kind === k);
+  const scored = ofKind('varyScore').filter((r) => Number.isFinite(r.meta?.score));
+  const stats = {
+    copyCount: ofKind('copyFeedback').length,
+    drillAssignCount: ofKind('drillAssign').length,
+    drillCheckCount: ofKind('drillCheck').length,
+    highScores: scored.filter((r) => r.meta.score >= 7).length,
+  };
+
+  const save = (patch = {}) => put('projects', Object.assign(project, patch, { updatedAt: Date.now() }));
+  // steps 1 and 2 complete themselves from data
+  const auto = { 1: refs.length > 0, 2: !!project.styleSheet?.trim() };
+  if (project.done[1] !== auto[1] || project.done[2] !== auto[2]) {
+    project.done = { ...project.done, ...auto };
+    await put('projects', project);
+  }
+
+  const status = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
+  const view = h('div', { class: 'stack project-view' });
+
+  /**
+   * Save new uploads → ask the AI → store a record. On any failure the uploads are rolled back.
+   * existing: already-stored images to send first (e.g. the original for a copy).
+   */
+  async function runAI({ kind, text, files = [], fileKind, existing = [], meta = {} }) {
+    const conn = await resolveConnection(project);
+    if (!conn) {
+      status.className = 'status error';
+      status.replaceChildren('먼저 AI 연결을 등록해 주세요 ⚙️ ', h('a', { href: '#/settings' }, '설정으로 가기'));
+      return false;
+    }
+    const sendsImages = files.length + existing.length > 0;
+    if (sendsImages && !supportsVision(conn) &&
+        !confirm(`"${conn.name}" (${conn.model}) 모델은 이미지를 못 읽을 수도 있어요 🙈\n그래도 보내 볼까요? 실패하면 이미지를 지원하는 모델로 바꿔 주세요.`)) {
+      return false;
+    }
+    const buttons = [...view.querySelectorAll('.ai-btn')];
+    buttons.forEach((b) => { b.disabled = true; });
+    status.className = 'status busy';
+    status.removeAttribute('role');
+    const t0 = Date.now();
+    const tick = () => { status.textContent = `⏳ 코치가 ${sendsImages ? '그림을 들여다보는' : '생각하는'} 중… ${Math.round((Date.now() - t0) / 1000)}초 (최대 3분)`; };
+    tick();
+    const timer = setInterval(tick, 1000);
+    let saved = [];
+    try {
+      saved = files.length ? await saveImages(files, { projectId: id, step: n, kind: fileKind }) : [];
+      const sent = [...existing, ...saved];
+      const reply = await callLLM(conn, { system: buildSystemPrompt(project, n), text, images: sent.map((i) => i.blob) });
+      if (kind === 'varyScore') meta.score = parseScore(reply) ?? undefined;
+      await put('records', {
+        id: uid(), projectId: id, step: n, kind, text: reply, imageIds: sent.map((i) => i.id), meta,
+        model: `${conn.name} · ${conn.model}`, createdAt: Date.now(),
+      });
+      await save();
+      toast('코치의 답장이 도착했어요 ✉️', 'success');
+      ctx.refresh();
+      return true;
+    } catch (e) {
+      if (saved.length) await delMany('images', saved.map((i) => i.id));
+      status.className = 'status error';
+      status.setAttribute('role', 'alert');
+      status.textContent = `${e.message}${saved.length ? '\n방금 올린 이미지는 저장하지 않았어요. 다시 시도해 주세요.' : ''}`;
+      return false;
+    } finally {
+      clearInterval(timer);
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+
+  const aiBtn = (label, onclick) => h('button', { type: 'button', class: 'btn primary ai-btn', onclick }, label);
+  const field = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
+  const memoBox = (id, placeholder = '헷갈렸던 점, 의도한 점 등 (선택)') => h('textarea', { id, rows: 2, maxlength: 2000, placeholder });
+  const needRefs = () => h('p', { class: 'empty' }, '먼저 ', h('a', { href: `#/project/${id}/1` }, '1단계에서 레퍼런스'), '를 올려 주세요 📥');
+  const sheetWarning = () => !project.styleSheet?.trim() &&
+    h('p', { class: 'hint warn' }, '⚠️ 아직 스타일 시트가 없어서 코치가 기준 없이 봐요. ', h('a', { href: `#/project/${id}/2` }, '2단계에서 저장'), '하는 걸 추천해요.');
+
+  /** Selectable reference tiles (checkbox or radio). */
+  function refChooser({ type, name, max = 0, preselect = 1 }) {
+    const box = h('div', { class: 'thumbs choose', role: type === 'radio' ? 'radiogroup' : 'group' });
+    refs.forEach((img, i) => {
+      const input = h('input', { type, name, value: img.id, class: 'visually-hidden', checked: i < preselect });
+      input.addEventListener('change', () => {
+        if (max && type === 'checkbox' && box.querySelectorAll('input:checked').length > max) {
+          input.checked = false;
+          toast(`한 번에 최대 ${max}장까지 분석할 수 있어요.`, 'warn');
+        }
+      });
+      box.append(h('label', { class: 'choice' }, input, h('img', { class: 'thumb', src: imageUrl(img), alt: `레퍼런스 ${i + 1}` })));
+    });
+    return { el: box, selected: () => [...box.querySelectorAll('input:checked')].map((x) => imgById.get(x.value)) };
+  }
+
+  // ---------- work areas ----------
+  const WORK = {
+    collect() {
+      const picker = filePicker({
+        label: '레퍼런스 이미지를 고르거나 여기로 끌어다 놓으세요 (여러 장 OK)',
+        onChange: async (files) => {
+          if (!files.length) return;
+          status.className = 'status busy';
+          status.textContent = `🖼️ ${files.length}장 정리하는 중…`;
+          try {
+            await saveImages(files, { projectId: id, step: 1, kind: 'ref' });
+            await save({ done: { ...project.done, 1: true } });
+            toast(`레퍼런스 ${files.length}장 추가! 📌`, 'success');
+            ctx.refresh();
+          } catch (e) {
+            status.className = 'status error';
+            status.textContent = e.message;
+            picker.clear();
+          }
+        },
+      });
+      const goal = h('textarea', { id: 'project-goal', rows: 2, maxlength: 2000, placeholder: '예: 이 그림체로 내 오리지널 캐릭터 일러스트 완성하기', value: project.goal || '' });
+      const desc = h('textarea', { id: 'project-style', rows: 3, maxlength: 3000, placeholder: '예: 굵은 외곽선, 2단 셀 명암, 채도 낮은 파스텔 톤, 큰 눈', value: project.styleDesc || '' });
+      return [
+        section(`레퍼런스 (${refs.length}장)`,
+          picker.el,
+          status,
+          refs.length
+            ? h('div', { class: 'thumbs' }, refs.map((img, i) => h('figure', { class: 'thumb-wrap' },
+                thumb(img, `레퍼런스 ${i + 1}`),
+                h('button', { type: 'button', class: 'icon-btn', 'aria-label': `레퍼런스 ${i + 1} 삭제`, onclick: async () => {
+                  if (!confirm('이 레퍼런스를 지울까요?')) return;
+                  await del('images', img.id);
+                  await save();
+                  ctx.refresh();
+                } }, '✕'))))
+            : h('p', { class: 'muted' }, 'Procreate에서 PNG/JPEG로 내보낸 그림도 그대로 올리면 돼요. 큰 그림은 자동으로 줄여서 저장해요.')),
+        section('학습 목표와 그림체 설명 (선택)',
+          field('학습 목표', goal),
+          field('그림체 설명', desc),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: async () => {
+            await save({ goal: goal.value.trim(), styleDesc: desc.value.trim() });
+            toast('저장했어요. 코치가 참고할게요 📝', 'success');
+          } }, '저장'))),
+      ];
+    },
+
+    dissect() {
+      if (!refs.length) return [section('분석할 레퍼런스', needRefs())];
+      const chooser = refChooser({ type: 'checkbox', name: 'dissect-ref', max: 8, preselect: 8 });
+      const sheet = h('textarea', { id: 'style-sheet', rows: 14, placeholder: 'AI 결과를 "이 결과를 스타일 시트로 사용"으로 가져오거나, 직접 적어도 돼요.\n\n예)\n| 항목 | 규칙 |\n|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 |', value: project.styleSheet || '' });
+      return [
+        section('분석할 레퍼런스 고르기 (최대 8장)',
+          chooser.el,
+          h('div', { class: 'row' }, aiBtn('🔬 그림체 해부하기', () => {
+            const picked = chooser.selected();
+            if (!picked.length) return toast('분석할 레퍼런스를 1장 이상 골라 주세요.', 'warn');
+            runAI({ kind: 'dissect', text: PROMPTS.dissect({ count: picked.length }), existing: picked });
+          })),
+          status),
+        section('스타일 시트',
+          h('p', { class: 'muted' }, '3~5단계에서 코치가 기준으로 쓰는 규칙표예요. 내 눈으로 검토하고 다듬어 주세요.'),
+          sheet,
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: async () => {
+            await save({ styleSheet: sheet.value.trim(), done: { ...project.done, 2: !!sheet.value.trim() } });
+            toast(sheet.value.trim() ? '스타일 시트를 저장했어요 📐' : '스타일 시트를 비웠어요.', 'success');
+            ctx.refresh();
+          } }, '스타일 시트 저장'))),
+      ];
+    },
+
+    copy() {
+      if (!refs.length) return [section('모작', needRefs())];
+      const chooser = refChooser({ type: 'radio', name: 'copy-original' });
+      const picker = filePicker({ multiple: false, label: '내 모작을 고르거나 끌어다 놓으세요' });
+      const memo = memoBox('copy-memo');
+      return [section('모작 피드백 받기',
+        sheetWarning(),
+        h('h3', {}, '① 원본 고르기'), chooser.el,
+        h('h3', {}, '② 내 모작 올리기'), picker.el,
+        field('③ 메모 (선택)', memo),
+        h('div', { class: 'row' }, aiBtn('✍️ 모작 피드백 받기', () => {
+          const [original] = chooser.selected();
+          if (!original) return toast('원본을 골라 주세요.', 'warn');
+          if (!picker.files.length) return toast('내 모작 이미지를 올려 주세요.', 'warn');
+          runAI({ kind: 'copyFeedback', text: PROMPTS.copyFeedback({ memo: memo.value }), existing: [original], files: picker.files, fileKind: 'copy', meta: { originalId: original.id } });
+        })),
+        status)];
+    },
+
+    drill() {
+      const feedback = recs.filter((r) => FEEDBACK_KINDS.includes(r.kind)).slice(0, 6);
+      const latest = ofKind('drillAssign')[0];
+      const picker = filePicker({ max: 4, label: '과제 결과를 고르거나 끌어다 놓으세요 (최대 4장)' });
+      const memo = memoBox('drill-memo');
+      return [
+        section('① 과제 받기',
+          sheetWarning(),
+          h('p', { class: 'muted' }, feedback.length
+            ? `최근 피드백 ${feedback.length}건에서 반복되는 약점을 찾아 20분짜리 과제 3개를 만들어요.`
+            : '아직 피드백이 없어요. 스타일 시트를 바탕으로 기초 과제를 만들어 줄게요. (3단계 피드백을 먼저 받으면 더 정확해요!)'),
+          h('div', { class: 'row' }, aiBtn('🏋️ 과제 받기', () =>
+            runAI({ kind: 'drillAssign', text: PROMPTS.drillAssign({ feedback: feedback.map((r) => r.text) }) })))),
+        section('② 과제 결과 확인',
+          latest
+            ? h('p', { class: 'muted' }, `${fmtDate(latest.createdAt)}에 받은 과제를 기준으로 확인해요.`)
+            : h('p', { class: 'hint' }, '먼저 위에서 과제를 받아 주세요.'),
+          picker.el,
+          field('메모 (선택)', memo),
+          h('div', { class: 'row' }, aiBtn('🔎 결과 확인 받기', () => {
+            if (!latest) return toast('먼저 과제를 받아 주세요.', 'warn');
+            if (!picker.files.length) return toast('과제 결과 이미지를 1장 이상 올려 주세요.', 'warn');
+            runAI({ kind: 'drillCheck', text: PROMPTS.drillCheck({ assignment: latest.text, memo: memo.value, count: picker.files.length }), files: picker.files, fileKind: 'drill', meta: { assignmentId: latest.id } });
+          })),
+          status),
+      ];
+    },
+
+    vary() {
+      const subject = h('input', { id: 'vary-subject', maxlength: 100, placeholder: '예: 고양이, 자전거 타는 할머니, 비 오는 골목' });
+      const picker = filePicker({ multiple: false, label: '그린 결과를 고르거나 끌어다 놓으세요' });
+      const memo = memoBox('vary-memo');
+      const needSubject = () => { const s = subject.value.trim(); if (!s) { toast('그릴 대상을 먼저 적어 주세요.', 'warn'); subject.focus(); } return s; };
+      return [section('새 대상에 그림체 입히기',
+        sheetWarning(),
+        field('그릴 대상', subject),
+        h('div', { class: 'row' }, aiBtn('🎭 적용 규칙 받기', () => {
+          const s = needSubject();
+          if (s) runAI({ kind: 'varyRules', text: PROMPTS.varyRules({ subject: s }), meta: { subject: s } });
+        })),
+        h('h3', {}, '그린 다음엔 채점!'),
+        picker.el,
+        field('메모 (선택)', memo),
+        h('div', { class: 'row' }, aiBtn('💯 일치도 채점 받기', () => {
+          const s = needSubject();
+          if (!s) return;
+          if (!picker.files.length) return toast('그린 결과 이미지를 올려 주세요.', 'warn');
+          const rules = ofKind('varyRules').find((r) => r.meta?.subject === s)?.text;
+          runAI({ kind: 'varyScore', text: PROMPTS.varyScore({ subject: s, rules, memo: memo.value }), files: picker.files, fileKind: 'variation', meta: { subject: s } });
+        })),
+        status)];
+    },
+
+    own() {
+      const sheet = h('textarea', { id: 'my-sheet', rows: 14, placeholder: '2단계 스타일 시트를 불러와서 내 취향대로 고쳐 써 보세요.', value: project.mySheet || '' });
+      const picker = filePicker({ max: 4, label: '내 시트로 그린 새 그림 2~4장을 고르거나 끌어다 놓으세요' });
+      const memo = memoBox('own-memo');
+      return [
+        section('내 스타일 시트 v1',
+          sheet,
+          h('div', { class: 'row' },
+            h('button', { type: 'button', class: 'btn', onclick: () => {
+              if (!project.styleSheet?.trim()) return toast('2단계 스타일 시트가 아직 없어요.', 'warn');
+              if (sheet.value.trim() && !confirm('지금 적힌 내용을 2단계 시트로 바꿀까요?')) return;
+              sheet.value = project.styleSheet;
+              toast('2단계 시트를 불러왔어요. 고쳐 쓰고 저장해 주세요 ✏️');
+            } }, '📋 2단계 시트 불러오기'),
+            h('button', { type: 'button', class: 'btn primary', onclick: async () => {
+              await save({ mySheet: sheet.value.trim() });
+              toast('내 스타일 시트를 저장했어요 🌱', 'success');
+            } }, '내 시트 저장'))),
+        section('일관성 체크',
+          picker.el,
+          field('메모 (선택)', memo),
+          h('div', { class: 'row' }, aiBtn('🌱 일관성 체크 받기', async () => {
+            if (sheet.value.trim() !== (project.mySheet || '')) await save({ mySheet: sheet.value.trim() });
+            if (!project.mySheet) return toast('내 스타일 시트를 먼저 적고 저장해 주세요.', 'warn');
+            if (picker.files.length < 2) return toast('새 그림을 2~4장 올려 주세요.', 'warn');
+            runAI({ kind: 'ownCheck', text: PROMPTS.ownCheck({ count: picker.files.length, memo: memo.value }), files: picker.files, fileKind: 'own' });
+          })),
+          status),
+      ];
+    },
+  };
+
+  // ---------- records ----------
+  const recordCard = (r) => {
+    const imgs = (r.imageIds || []).map((x) => imgById.get(x)).filter(Boolean);
+    const score = r.meta?.score;
+    return h('article', { class: 'record', 'data-kind': r.kind },
+      h('header', { class: 'record-head' },
+        h('span', { class: 'badge' }, KIND_LABEL[r.kind] || r.kind),
+        r.meta?.subject && h('span', { class: 'badge soft' }, r.meta.subject),
+        r.kind === 'varyScore' && h('span', { class: `badge ${Number.isFinite(score) ? (score >= 7 ? 'ok' : 'accent') : 'soft'}` }, Number.isFinite(score) ? `${score}/10` : '점수 못 읽음'),
+        h('time', { class: 'muted small' }, fmtDate(r.createdAt)),
+        r.model && h('span', { class: 'muted small' }, r.model)),
+      imgs.length > 0 && h('div', { class: 'thumbs small' }, imgs.map((img) => thumb(img, img.kind === 'ref' ? '레퍼런스' : '내 그림'))),
+      md(r.text),
+      r.kind === 'dissect' && h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: async () => {
+        await save({ styleSheet: r.text, done: { ...project.done, 2: true } });
+        toast('스타일 시트로 저장했어요! 위 편집창에서 다듬을 수 있어요 📐', 'success');
+        ctx.refresh();
+      } }, '📐 이 결과를 스타일 시트로 사용')));
+  };
+  const stepRecs = recs.filter((r) => r.step === n);
+  const avg = scored.length ? scored.reduce((s, r) => s + r.meta.score, 0) / scored.length : null;
+  const records_ = section('🤖 이 단계의 AI 기록',
+    n === 5 && h('p', { class: 'score-summary' }, avg == null
+      ? '아직 채점 기록이 없어요.'
+      : `평균 ${avg.toFixed(1)}점 · 7점 이상 ${stats.highScores}장 (채점 ${scored.length}번)`),
+    n === 1
+      ? h('p', { class: 'muted' }, '이 단계는 코치가 쉬는 시간이에요 ☕ 레퍼런스만 열심히 모아 주세요.')
+      : stepRecs.length
+        ? h('div', { class: 'records' }, stepRecs.map(recordCard))
+        : h('p', { class: 'muted' }, '아직 기록이 없어요. 위에서 코치를 불러 보세요!'));
+
+  // ---------- header, stepper, guide, nav ----------
+  const connSelect = h('select', { id: 'project-connection', 'aria-label': '이 프로젝트에서 쓸 AI 연결' },
+    h('option', { value: '' }, `기본 연결${conns.find((c) => c.id === defaultId) ? ` (${conns.find((c) => c.id === defaultId).name})` : ''}`),
+    conns.map((c) => h('option', { value: c.id }, `${c.name} · ${c.model}`)));
+  connSelect.value = conns.some((c) => c.id === project.connectionId) ? project.connectionId : '';
+  connSelect.addEventListener('change', async () => {
+    await save({ connectionId: connSelect.value || null });
+    toast('이 프로젝트의 AI 연결을 바꿨어요 🔌', 'success');
+  });
+
+  const stepper = h('ol', { class: 'stepper' }, STEPS.map((s) => h('li', {},
+    h('a', { href: `#/project/${id}/${s.n}`, class: `step-pill${project.done[s.n] ? ' done' : ''}`, 'aria-current': s.n === n ? 'step' : null },
+      h('span', { class: 'step-num', 'aria-hidden': 'true' }, project.done[s.n] ? '✓' : s.n),
+      h('span', { class: 'step-title' }, s.title, project.done[s.n] && h('span', { class: 'visually-hidden' }, ' (완료)'))))));
+
+  const doneToggle = h('input', { type: 'checkbox', id: 'step-done', checked: !!project.done[n] });
+  doneToggle.addEventListener('change', async () => {
+    await save({ done: { ...project.done, [n]: doneToggle.checked } });
+    toast(doneToggle.checked ? `${n}단계 완료! 수고했어요 🎉` : `${n}단계를 다시 진행 중으로 바꿨어요.`, 'success');
+    ctx.refresh();
+  });
+
+  const guide = h('section', { class: 'card guide-card' },
+    h('h2', {}, `${step.emoji} ${n}. ${step.title}`),
+    h('dl', { class: 'guide' },
+      h('dt', {}, '목표'), h('dd', {}, step.goal),
+      h('dt', {}, '할 일'), h('dd', {}, h('ul', {}, step.todo.map((t) => h('li', {}, t)))),
+      h('dt', {}, '완료 기준'), h('dd', {}, step.criteria)),
+    step.auto
+      ? h('p', { class: `done-state ${project.done[n] ? 'ok' : ''}` }, project.done[n] ? '✅ 완료됐어요!' : '⬜ 아직이에요. 기준을 채우면 자동으로 체크돼요.')
+      : h('div', { class: 'done-state' },
+          h('label', { class: 'check' }, doneToggle, h('span', {}, '이 단계 완료!')),
+          step.recommend && h('span', { class: 'muted small' }, step.recommend(stats))));
+
+  const prev = stepOf(n - 1);
+  const next = stepOf(n + 1);
+  const nav = h('nav', { class: 'step-nav', 'aria-label': '단계 이동' },
+    prev ? h('a', { class: 'btn ghost', href: `#/project/${id}/${prev.n}` }, `← ${prev.n}. ${prev.title}`) : h('span'),
+    next ? h('a', { class: 'btn', href: `#/project/${id}/${next.n}` }, `${next.n}. ${next.title} →`) : h('a', { class: 'btn ghost', href: '#/projects' }, '프로젝트 목록 →'));
+
+  view.append(
+    h('div', { class: 'project-head' },
+      h('a', { href: '#/projects', class: 'back' }, '← 프로젝트'),
+      h('h1', {}, project.name),
+      conns.length
+        ? h('label', { class: 'conn-pick' }, h('span', { class: 'muted small' }, 'AI 연결'), connSelect)
+        : h('a', { href: '#/settings', class: 'btn small' }, '⚙️ AI 연결 등록하기')),
+    h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, stepper),
+    guide,
+    ...WORK[step.key](),
+    records_,
+    nav);
+  return view;
+}

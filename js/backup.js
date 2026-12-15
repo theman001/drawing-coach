@@ -1,0 +1,100 @@
+// JSON backup: images travel as data URLs, API keys are dropped unless asked for.
+// parseBackup is a trust boundary: it whitelists fields and accepts only data:image/ URLs.
+import { getAll } from './db.js';
+import { PROVIDERS } from './llm.js';
+
+const blobToDataUrl = (blob) =>
+  new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+
+export async function buildBackup({ includeKeys = false } = {}) {
+  const [connections, projects, images, records, meta] = await Promise.all(
+    ['connections', 'projects', 'images', 'records', 'meta'].map(getAll),
+  );
+  return {
+    app: 'drawing-coach',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    includesKeys: includeKeys,
+    connections: connections.map((c) => (includeKeys ? c : { ...c, apiKey: '' })),
+    projects,
+    records,
+    meta,
+    images: await Promise.all(images.map(async ({ blob, ...rest }) => ({ ...rest, dataUrl: await blobToDataUrl(blob) }))),
+  };
+}
+
+const DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
+const ID = /^[\w-]{1,64}$/;
+const fail = (msg) => { throw new Error(`백업 파일을 읽을 수 없어요: ${msg}`); };
+const str = (v, max = 200_000) => (typeof v === 'string' ? v.slice(0, max) : '');
+const time = (v) => (Number.isFinite(v) ? v : Date.now());
+const num = (v) => (Number.isFinite(v) ? v : 0);
+const step = (v) => (Number.isInteger(v) && v >= 1 && v <= 6 ? v : fail('단계 번호가 잘못됐어요.'));
+const id = (v, what) => (typeof v === 'string' && ID.test(v) ? v : fail(`${what} id가 잘못됐어요.`));
+
+function dataUrlToBlob(url) {
+  const comma = url.indexOf(',');
+  const mime = url.slice(5, url.indexOf(';'));
+  const bin = atob(url.slice(comma + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+/** Validate + sanitize; returns rows per store, ready for db.replaceAll. Throws Error with a Korean message. */
+export function parseBackup(text) {
+  let d;
+  try { d = JSON.parse(text); } catch { fail('JSON 형식이 아니에요.'); }
+  if (d?.app !== 'drawing-coach' || d.version !== 1) fail('드로잉 코치 백업(버전 1)이 아니에요.');
+  for (const k of ['connections', 'projects', 'images', 'records']) if (!Array.isArray(d[k])) fail(`"${k}" 목록이 없어요.`);
+
+  const connections = d.connections.map((c) => {
+    if (!PROVIDERS[c?.provider]) fail('알 수 없는 플랫폼이 들어 있어요.');
+    return {
+      id: id(c.id, '연결'), provider: c.provider, name: str(c.name, 200), model: str(c.model, 200),
+      apiKey: str(c.apiKey, 1000), baseUrl: str(c.baseUrl, 1000), createdAt: time(c.createdAt), updatedAt: time(c.updatedAt),
+    };
+  });
+
+  const projects = d.projects.map((p) => ({
+    id: id(p?.id, '프로젝트'),
+    name: str(p.name, 200) || '이름 없는 프로젝트',
+    goal: str(p.goal, 5000),
+    styleDesc: str(p.styleDesc, 5000),
+    connectionId: typeof p.connectionId === 'string' ? p.connectionId : null,
+    styleSheet: str(p.styleSheet),
+    mySheet: str(p.mySheet),
+    done: Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n, p.done?.[n] === true])),
+    createdAt: time(p.createdAt),
+    updatedAt: time(p.updatedAt),
+  }));
+  const pids = new Set(projects.map((p) => p.id));
+  const owned = (pid) => (pids.has(pid) ? pid : fail('없는 프로젝트를 가리키는 항목이 있어요.'));
+
+  const images = d.images.map((i) => {
+    if (typeof i?.dataUrl !== 'string' || !DATA_URL.test(i.dataUrl)) fail('이미지는 data:image/ 형식(PNG/JPEG/WebP/GIF)만 받을 수 있어요.');
+    return {
+      id: id(i.id, '이미지'), projectId: owned(i.projectId), step: step(i.step), kind: str(i.kind, 20),
+      blob: dataUrlToBlob(i.dataUrl), width: num(i.width), height: num(i.height), createdAt: time(i.createdAt),
+    };
+  });
+
+  const records = d.records.map((r) => {
+    const meta = {};
+    for (const k of ['subject', 'originalId', 'assignmentId']) if (typeof r?.meta?.[k] === 'string') meta[k] = r.meta[k].slice(0, 200);
+    if (Number.isFinite(r?.meta?.score)) meta.score = Math.min(10, Math.max(0, r.meta.score));
+    return {
+      id: id(r?.id, '기록'), projectId: owned(r.projectId), step: step(r.step), kind: str(r.kind, 20), text: str(r.text),
+      imageIds: Array.isArray(r.imageIds) ? r.imageIds.filter((x) => typeof x === 'string' && ID.test(x)) : [],
+      meta, model: str(r.model, 300), createdAt: time(r.createdAt),
+    };
+  });
+
+  const def = Array.isArray(d.meta) ? d.meta.find((m) => m?.key === 'defaultConnectionId' && typeof m.value === 'string') : null;
+  return { connections, projects, images, records, meta: def ? [{ key: def.key, value: def.value }] : [] };
+}

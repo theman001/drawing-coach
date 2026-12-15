@@ -1,0 +1,7 @@
+# Cloudflare Pages response headers (GitHub Pages ignores this file).
+# The CSP itself lives in index.html; these cover what a <meta> tag cannot.
+/*
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
