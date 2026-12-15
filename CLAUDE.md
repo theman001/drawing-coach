@@ -78,6 +78,8 @@ npm start                       # http://127.0.0.1:4173 로 앱 실행
 - 토스트는 여러 개가 동시에 뜰 수 있으니 `page.locator('.toast', { hasText })`로 찾는다.
 - WebKit(`webkit-ipad` 프로젝트, iPad Pro 11)은 Playwright 기본 컨텍스트가 Safari 비공개 탭처럼 IndexedDB에 Blob을 못 넣어서,
   `helpers.mjs`의 `test`가 영구 프로필로 바꿔 준다. 스펙은 `test`/`expect`를 `./helpers.mjs`에서 가져온다. 실제 iPad 확인은 `docs/ipad-checklist.md`.
+  이 픽스처는 컨텍스트 옵션을 직접 넘기므로, `use`에 컨텍스트 옵션(예: `serviceWorkers`)을 추가하면 `launchPersistentContext` 인자에도 추가한다.
+- 스트리밍 중간 상태(부분 응답, 임시 카드)를 관찰하는 테스트는 가짜 서버의 `/slow/` 경로(Base URL `…/slow/v1`)를 쓴다. 기본 속도로는 WebKit에서 첫 화면 갱신 전에 답장이 끝날 수 있다.
 
 ## 커밋 규칙
 - Conventional Commits: `feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`, `style:`. 제목은 영어 또는 한국어, 50자 안팎.
