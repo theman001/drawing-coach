@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>데이터</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F6F8}
+a{color:#2457F5}a:hover{color:#1A3FC0}
+</style>
+</head>
+<body>
+<div style="min-height: 100vh; background: #F5F6F8; color: #16181D; font-family: 'IBM Plex Sans KR', sans-serif">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #E3E6EC">
+  <div style="max-width: 1200px; margin: 0 auto; padding: 12px 32px; min-height: 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px">
+    <a href="Main.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #16181D; font-weight: 700; font-size: 17px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#2457F5"></rect><path d="M8.5 19.5l2.6-.6 8.2-8.2-2-2-8.2 8.2-.6 2.6z" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"></path></svg>
+      드로잉 코치
+    </a>
+    <nav aria-label="주 메뉴" style="display: flex; gap: 4px; flex: 1; flex-wrap: wrap">
+      <a href="Projects.html" style="padding: 10px 14px; border-radius: 10px; text-decoration: none; color: #4A5060; font-size: 15px; font-weight: 500">작업대</a>
+      <a href="Settings.html" style="padding: 10px 14px; border-radius: 10px; text-decoration: none; color: #4A5060; font-size: 15px; font-weight: 500">AI 코치 연결</a>
+      <a href="Data.html" aria-current="page" style="padding: 10px 14px; border-radius: 10px; text-decoration: none; color: #2457F5; background: #E9EFFF; font-size: 15px; font-weight: 600">데이터</a>
+    </nav>
+    <a href="Settings.html" style="display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid #E3E6EC; border-radius: 999px; text-decoration: none; color: #16181D; font-size: 14px">
+      <span style="width: 8px; height: 8px; border-radius: 50%; background: #1F8A4C"></span>Gemini · 연결됨
+    </a>
+  </div>
+</header>
+
+<main style="max-width: 1200px; margin: 0 auto; padding: 48px 32px 72px; display: flex; flex-direction: column; gap: 28px">
+  <div style="display: flex; flex-direction: column; gap: 10px">
+    <h1 style="margin: 0; font-size: 36px; font-weight: 700; letter-spacing: -0.01em">데이터</h1>
+    <p style="margin: 0; font-size: 16px; color: #4A5060">모든 기록은 이 브라우저(IndexedDB)에만 있어요. 브라우저 데이터를 지우거나 기기를 바꾸면 사라지니 백업해 두세요.</p>
+  </div>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 20px; border-radius: 14px; background: #FFF4EA; border: 1px solid #F2C9A0">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9A4A08" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"></path><circle cx="12" cy="12" r="9"></circle></svg>
+    <span style="flex: 1 1 300px; font-size: 15px; color: #6B3405">마지막 백업이 9일 전이에요. 그 뒤로 AI 기록 12건이 쌓였어요.</span>
+    <button type="button" style="min-height: 44px; padding: 0 18px; border-radius: 10px; border: 0; background: #16181D; color: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">지금 백업</button>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; align-items: start">
+    <section style="background: #FFFFFF; border: 1px solid #E3E6EC; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 18px">
+      <h2 style="margin: 0; font-size: 18px; font-weight: 700">저장 공간</h2>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+        <div style="background: #F5F6F8; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #4A5060">프로젝트</span><strong style="font-family: 'IBM Plex Mono', monospace; font-size: 22px">3</strong></div>
+        <div style="background: #F5F6F8; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #4A5060">이미지</span><strong style="font-family: 'IBM Plex Mono', monospace; font-size: 22px">48</strong></div>
+        <div style="background: #F5F6F8; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #4A5060">AI 기록</span><strong style="font-family: 'IBM Plex Mono', monospace; font-size: 22px">37</strong></div>
+        <div style="background: #F5F6F8; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #4A5060">연결</span><strong style="font-family: 'IBM Plex Mono', monospace; font-size: 22px">2</strong></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; justify-content: space-between; font-size: 14px"><span>38.4 MB 사용 중</span><span style="color: #5A6070">허용 공간 10 GB</span></div>
+        <div style="height: 8px; border-radius: 4px; background: #F0F2F6"><div style="width: 4%; height: 8px; border-radius: 4px; background: #2457F5"></div></div>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-top: 1px solid #E3E6EC; padding-top: 16px">
+        <div style="flex: 1 1 220px; display: flex; flex-direction: column; gap: 4px">
+          <strong style="font-size: 15px">영구 저장 꺼짐</strong>
+          <span style="font-size: 13px; line-height: 1.6; color: #4A5060">공간이 부족하면 브라우저가 지울 수 있어요</span>
+        </div>
+        <button type="button" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #C9CFDA; background: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">영구 저장 요청</button>
+      </div>
+    </section>
+
+    <section style="background: #FFFFFF; border: 1px solid #E3E6EC; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 18px">
+      <h2 style="margin: 0; font-size: 18px; font-weight: 700">백업</h2>
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <strong style="font-size: 15px">내보내기</strong>
+        <span style="font-size: 14px; color: #4A5060">프로젝트, 이미지, AI 기록, 연결을 JSON 파일 하나로 받아요.</span>
+        <label style="display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; cursor: pointer"><input type="checkbox" style="width: 20px; height: 20px"> API 키도 포함 <span style="color: #9A4A08">(파일 관리 주의)</span></label>
+        <div><button type="button" style="min-height: 48px; padding: 0 20px; border-radius: 12px; border: 0; background: #2457F5; color: #FFFFFF; font-family: inherit; font-size: 15px; font-weight: 600; cursor: pointer">백업 파일 받기</button></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px; border-top: 1px solid #E3E6EC; padding-top: 16px">
+        <strong style="font-size: 15px">불러오기</strong>
+        <span style="font-size: 14px; color: #4A5060">지금 데이터를 백업 내용으로 통째로 바꿔요.</span>
+        <label style="display: inline-flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 12px; border: 1px dashed #B9C1CF; font-size: 15px; font-weight: 600; cursor: pointer">백업 파일 선택 (.json)<input type="file" accept=".json,application/json" style="position: absolute; width: 1px; height: 1px; opacity: 0"></label>
+      </div>
+    </section>
+
+    <section style="background: #EEF1F6; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+      <h2 style="margin: 0; font-size: 18px; font-weight: 700">iPad에서 앱처럼 쓰기</h2>
+      <p style="margin: 0; font-size: 14px; line-height: 1.7; color: #3A4050">Safari 공유 버튼 › 홈 화면에 추가를 하면 앱처럼 열리고 데이터도 더 잘 지켜져요. 홈 화면 앱은 Safari와 저장 공간이 따로라서, 지금 데이터는 백업 → 앱에서 불러오기로 옮겨 주세요.</p>
+    </section>
+
+    <section style="background: #FFFFFF; border: 1px solid #F1B5AE; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+      <h2 style="margin: 0; font-size: 18px; font-weight: 700; color: #B42318">전체 초기화</h2>
+      <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #4A5060">프로젝트, 그림, 기록, API 키를 모두 지워요. 두 번 확인한 뒤에만 실행돼요.</p>
+      <div><button type="button" style="min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid #B42318; background: #FFFFFF; color: #B42318; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">전부 삭제</button></div>
+    </section>
+  </div>
+</main>
+</div>
+</body>
+</html>

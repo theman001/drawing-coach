@@ -21,7 +21,7 @@ css/style.css         전체 스타일 (라이트/다크, 터치 44px, 반응형
 js/app.js             해시 라우터: #/settings #/projects #/project/:id/:step #/data
 js/ui.js              h() DOM 헬퍼, toast, filePicker(드래그 앤 드롭), uid
 js/db.js              IndexedDB: connections / projects / images / records / meta
-js/llm.js             PROVIDERS(OpenAI·Gemini·xAI, 플랫폼마다 추론/이미지 생성 모델 목록) + callLLM(cfg, {system, text, images}) + 오류 번역
+js/llm.js             PROVIDERS(OpenAI·Gemini·xAI, 플랫폼마다 추론/이미지 생성 모델 목록) + callLLM(cfg, {system, text, images}) + generateImage(cfg, {prompt}) + 오류 번역
 js/steps.js           ★ 6단계 정의, 코치 원칙, 시스템/사용자 프롬프트, 점수 파서 (한 파일에 모음)
 js/markdown.js        AI 응답용 안전 마크다운 렌더러 (innerHTML은 여기서만)
 js/images.js          JPEG 변환(긴 변 1568px, 품질 0.9, 흰 배경), object URL 캐시, 라이트박스

@@ -120,6 +120,12 @@ try {
     await page.locator('.record').waitFor();
     await page.check('#step-done');
   });
+  await step('4단계 연습 그림 만들기 (지시문 → 이미지, 가짜 서버)', async () => {
+    await page.goto(`${APP}/#/project/${projectId}/4`);
+    await page.fill('#drill-focus', '손 비율');
+    await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
+    await page.locator('.record[data-kind=practiceImage] img').waitFor();
+  });
   await step('5단계 적용 규칙 + 채점', async () => {
     await page.goto(`${APP}/#/project/${projectId}/5`);
     await page.fill('#vary-subject', '고양이');
@@ -133,7 +139,7 @@ try {
 
   await step('토스트 자동 사라짐', () => page.waitForFunction(() => !document.querySelector('#toasts').children.length, null, { timeout: 10_000 }));
 
-  const screens = { home: '#/', settings: '#/settings', projects: '#/projects', step1: `#/project/${projectId}/1`, step2: `#/project/${projectId}/2`, step5: `#/project/${projectId}/5`, data: '#/data' };
+  const screens = { home: '#/', settings: '#/settings', projects: '#/projects', step1: `#/project/${projectId}/1`, step2: `#/project/${projectId}/2`, step4: `#/project/${projectId}/4`, step5: `#/project/${projectId}/5`, data: '#/data' };
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const [vpName, vp] of Object.entries(VIEWPORTS)) {

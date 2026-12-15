@@ -96,7 +96,7 @@ export function parseBackup(text) {
 
   const records = d.records.map((r) => {
     const meta = {};
-    for (const k of ['subject', 'originalId', 'assignmentId']) if (typeof r?.meta?.[k] === 'string') meta[k] = r.meta[k].slice(0, 200);
+    for (const k of ['subject', 'focus', 'originalId', 'assignmentId']) if (typeof r?.meta?.[k] === 'string') meta[k] = r.meta[k].slice(0, 200);
     if (Number.isFinite(r?.meta?.score)) meta.score = Math.min(10, Math.max(0, r.meta.score));
     return {
       id: id(r?.id, '기록'), projectId: owned(r.projectId), step: step(r.step), kind: str(r.kind, 20), text: str(r.text), prompt: str(r.prompt),

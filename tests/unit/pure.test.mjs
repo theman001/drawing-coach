@@ -131,3 +131,18 @@ test('practiceImage 사용자 메시지: 4단계는 집중 약점 > 최근 과�
   assert.ok(five.includes('자전거 타는 할머니') && five.includes('1. 외곽선 1.5배'));
   assert.ok(!PROMPTS.practiceImage5({ subject: '고양이', rules: '' }).includes('undefined'));
 });
+
+test('백업 왕복: 연습 그림 기록(practiceImage)과 AI 생성 이미지(gen)가 메타(집중 약점·대상)와 함께 살아남는다', () => {
+  const PNG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const out = parseBackup(JSON.stringify({
+    app: 'drawing-coach', version: 1, connections: [],
+    projects: [{ id: 'p1', name: 'P', createdAt: 1, updatedAt: 1 }],
+    images: [{ id: 'i1', projectId: 'p1', step: 4, kind: 'gen', dataUrl: PNG, width: 1024, height: 1024, createdAt: 1 }],
+    records: [{ id: 'r1', projectId: 'p1', step: 4, kind: 'practiceImage', text: 'A hand study', prompt: '지시문 써 줘',
+      imageIds: ['i1'], meta: { focus: '손 비율', subject: '고양이', evil: 'x' }, model: '내 코치 · m / img', createdAt: 1 }],
+  }));
+  assert.equal(out.images[0].kind, 'gen');
+  assert.equal(out.records[0].kind, 'practiceImage');
+  assert.deepEqual(out.records[0].imageIds, ['i1']);
+  assert.deepEqual(out.records[0].meta, { subject: '고양이', focus: '손 비율' }); // 화이트리스트 밖 키는 버린다
+});

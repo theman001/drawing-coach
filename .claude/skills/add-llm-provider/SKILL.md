@@ -47,6 +47,14 @@ myprov: {
 - 테스트: `tests/fake-llm.mjs`의 `sseEvents(format, text)`에 그 형식을 추가하면 가짜 서버(시간차 조각)와 `mockLLM`(한 번에)이 함께 쓴다.
   `tests/unit/stream.test.mjs`의 플랫폼 반복문과 `tests/e2e/stream.spec.mjs`의 "플랫폼별 스트리밍 요청 형식"에 한 줄씩 추가한다.
 
+## 2-2. (새 포맷일 때만) 이미지 생성 어댑터
+`generateImage(cfg, { prompt })`(4·5단계 연습 그림)는 `IMAGE_BUILD[format]`과 `parseImage(format, json)`을 쓴다.
+- 공식 문서에서 이미지 생성 엔드포인트, 요청 본문, **응답에서 base64가 있는 위치**를 확인한다. URL로만 주는 플랫폼은 `b64_json` 같은 base64 옵션을 켠다 (URL이면 다른 호스트를 또 불러야 해서 CSP·CORS 문제가 생긴다).
+- 브라우저 직접 호출(CORS) 허용을 프리플라이트로 확인한다: `curl -i -X OPTIONS <이미지 URL> -H "Origin: https://x.pages.dev" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: authorization,content-type"`.
+- 응답 이미지는 `sniffImage`(매직 바이트)가 PNG/JPEG/WebP로 확인한 것만 받는다. 서버가 말하는 MIME은 믿지 않는다.
+- 테스트: `tests/unit/image.test.mjs`(파서·요청 형식), `tests/fake-llm.mjs`(이미지 경로), `tests/e2e/practice-image.spec.mjs`의 플랫폼별 케이스에 한 줄씩.
+- OpenAI 호환 이미지 경로(`/images/generations`)면 `format: 'openai'`만으로 되고, `xai`처럼 응답 형식 옵션이 필요하면 `IMAGE_BUILD.openai`의 `cfg.provider` 분기를 넓힌다.
+
 ## 3. 설정 화면 안내 (선택)
 - 플랫폼 특유의 주의사항이 있으면 `js/views/settings.js`에 `h('p', { class: 'hint' }, …)` 힌트 문단을 추가하고 `applyProvider`에서 그 플랫폼일 때만 보이게 한다.
 - README의 "플랫폼별 키 발급처" 표에 한 줄 추가 (추론 모델·이미지 생성 모델 칸 모두).

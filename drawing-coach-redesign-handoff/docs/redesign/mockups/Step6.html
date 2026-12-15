@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>6단계 자기화</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F6F8}
+a{color:#2457F5}a:hover{color:#1A3FC0}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{border-bottom:1px solid #E3E6EC}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</head>
+<body>
+<div style="min-height: 100vh; background: #F5F6F8; color: #16181D; font-family: 'IBM Plex Sans KR', sans-serif">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #E3E6EC">
+  <div style="max-width: 1200px; margin: 0 auto; padding: 12px 32px; min-height: 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px">
+    <a href="Main.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #16181D; font-weight: 700; font-size: 17px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#2457F5"></rect><path d="M8.5 19.5l2.6-.6 8.2-8.2-2-2-8.2 8.2-.6 2.6z" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"></path></svg>
+      드로잉 코치
+    </a>
+    <nav aria-label="주 메뉴" style="display: flex; gap: 4px; flex: 1; flex-wrap: wrap">
+      <a href="Projects.html" aria-current="page" style="padding: 10px 14px; border-radius: 10px; text-decoration: none; color: #2457F5; background: #E9EFFF; font-size: 15px; font-weight: 600">작업대</a>
+      <a href="Settings.html" style="padding: 10px 14px; border-radius: 10px; text-decoration: none; color: #4A5060; font-size: 15px; font-weight: 500">AI 코치 연결</a>
+      <a href="Data.html" style="padding: 10px 14px; border-radius: 10px; text-decoration: none; color: #4A5060; font-size: 15px; font-weight: 500">데이터</a>
+    </nav>
+    <a href="Settings.html" style="display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid #E3E6EC; border-radius: 999px; text-decoration: none; color: #16181D; font-size: 14px">
+      <span style="width: 8px; height: 8px; border-radius: 50%; background: #1F8A4C"></span>Gemini · 연결됨
+    </a>
+  </div>
+</header>
+
+<main style="max-width: 1200px; margin: 0 auto; padding: 28px 32px 64px; display: flex; flex-direction: column; gap: 24px">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px">
+    <div style="flex: 1 1 400px; display: flex; flex-direction: column; gap: 4px">
+      <a href="Projects.html" style="font-size: 14px; color: #4A5060; text-decoration: none">← 작업대</a>
+      <h1 style="margin: 0; font-size: 28px; font-weight: 700">수채화풍 캐릭터 일러스트</h1>
+    </div>
+    <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; color: #4A5060">AI 코치
+      <select style="min-height: 44px; border: 1px solid #C9CFDA; border-radius: 10px; padding: 0 10px; font-family: inherit; font-size: 14px; background: #FFFFFF; color: #16181D"><option>기본 · 내 Gemini</option></select>
+    </label>
+    <button type="button" aria-label="프로젝트 메뉴" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #C9CFDA; background: #FFFFFF; font-size: 18px; color: #4A5060; cursor: pointer">⋯</button>
+  </div>
+
+  <nav aria-label="학습 단계" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px">
+    <a href="Step1.html" style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: #FFFFFF; border: 1px solid #E3E6EC; color: #16181D; text-decoration: none">
+      <span style="width: 26px; height: 26px; flex: none; border-radius: 50%; background: #1F8A4C; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span>
+      <span style="display: flex; flex-direction: column"><span style="font-size: 12px; color: #1F7A44">완료</span><span style="font-size: 15px; font-weight: 600">수집</span></span>
+    </a>
+    <a href="Step2.html" style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: #FFFFFF; border: 1px solid #E3E6EC; color: #16181D; text-decoration: none">
+      <span style="width: 26px; height: 26px; flex: none; border-radius: 50%; background: #1F8A4C; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span>
+      <span style="display: flex; flex-direction: column"><span style="font-size: 12px; color: #1F7A44">완료</span><span style="font-size: 15px; font-weight: 600">해부</span></span>
+    </a>
+    <a href="Step3.html" style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: #FFFFFF; border: 1px solid #E3E6EC; color: #16181D; text-decoration: none">
+      <span style="width: 26px; height: 26px; flex: none; border-radius: 50%; background: #1F8A4C; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span>
+      <span style="display: flex; flex-direction: column"><span style="font-size: 12px; color: #1F7A44">완료</span><span style="font-size: 15px; font-weight: 600">모작</span></span>
+    </a>
+    <a href="Step4.html" style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: #FFFFFF; border: 1px solid #E3E6EC; color: #16181D; text-decoration: none">
+      <span style="width: 26px; height: 26px; flex: none; border-radius: 50%; background: #1F8A4C; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span>
+      <span style="display: flex; flex-direction: column"><span style="font-size: 12px; color: #1F7A44">완료</span><span style="font-size: 15px; font-weight: 600">드릴</span></span>
+    </a>
+    <a href="Step5.html" style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: #FFFFFF; border: 1px solid #E3E6EC; color: #16181D; text-decoration: none">
+      <span style="width: 26px; height: 26px; flex: none; border-radius: 50%; background: #1F8A4C; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span>
+      <span style="display: flex; flex-direction: column"><span style="font-size: 12px; color: #1F7A44">완료</span><span style="font-size: 15px; font-weight: 600">변주</span></span>
+    </a>
+    <a href="Step6.html" aria-current="step" style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: #2457F5; color: #FFFFFF; text-decoration: none">
+      <span style="width: 28px; height: 28px; flex: none; border-radius: 50%; background: #FFFFFF; color: #2457F5; display: flex; align-items: center; justify-content: center; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600">6</span>
+      <span style="display: flex; flex-direction: column"><span style="font-size: 12px; opacity: 0.85">진행 중</span><span style="font-size: 15px; font-weight: 600">자기화</span></span>
+    </a>
+  </nav>
+
+  <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+    <div style="flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+      <section style="background: #FFFFFF; border: 1px solid #E3E6EC; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <h2 style="margin: 0; font-size: 20px; font-weight: 700">내 스타일 시트 v1</h2>
+            <span style="font-size: 14px; color: #5A6070">2단계 규칙을 가져와 남길 것, 바꿀 것을 정해요</span>
+          </div>
+          <button type="button" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #C9CFDA; background: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">2단계 시트 불러오기</button>
+        </div>
+        <div style="overflow-x: auto; border: 1px solid #E3E6EC; border-radius: 12px">
+          <table class="t" style="width: 100%; min-width: 640px; font-size: 14px; line-height: 1.6">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 14%; text-align: left; padding: 12px 16px; background: #F5F6F8; font-size: 13px; color: #4A5060; font-weight: 600">항목</th>
+                <th scope="col" style="width: 33%; text-align: left; padding: 12px 16px; background: #F5F6F8; font-size: 13px; color: #4A5060; font-weight: 600">원본 그림체 규칙</th>
+                <th scope="col" style="width: 39%; text-align: left; padding: 12px 16px; background: #F5F6F8; font-size: 13px; color: #4A5060; font-weight: 600">내 규칙</th>
+                <th scope="col" style="width: 14%; text-align: left; padding: 12px 16px; background: #F5F6F8; font-size: 13px; color: #4A5060; font-weight: 600">상태</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row" style="text-align: left; padding: 12px 16px; font-weight: 600; vertical-align: top">선</th><td style="padding: 12px 16px; vertical-align: top; color: #4A5060">한 톤 진한 갈색, 끝은 가늘게</td><td style="padding: 12px 16px; vertical-align: top">한 톤 진한 갈색, 끝은 가늘게</td><td style="padding: 12px 16px; vertical-align: top"><span style="font-size: 12px; font-weight: 600; color: #4A5060; background: #F0F2F6; border-radius: 6px; padding: 3px 8px">유지</span></td></tr>
+              <tr><th scope="row" style="text-align: left; padding: 12px 16px; font-weight: 600; vertical-align: top">형태·비율</th><td style="padding: 12px 16px; vertical-align: top; color: #4A5060">머리:몸 1:4, 큰 눈</td><td style="padding: 12px 16px; vertical-align: top">머리:몸 1:5, 눈은 조금 작게</td><td style="padding: 12px 16px; vertical-align: top"><span style="font-size: 12px; font-weight: 600; color: #2457F5; background: #E9EFFF; border-radius: 6px; padding: 3px 8px">수정</span></td></tr>
+              <tr><th scope="row" style="text-align: left; padding: 12px 16px; font-weight: 600; vertical-align: top">명암</th><td style="padding: 12px 16px; vertical-align: top; color: #4A5060">2단계, 번진 경계</td><td style="padding: 12px 16px; vertical-align: top">2단계, 번진 경계</td><td style="padding: 12px 16px; vertical-align: top"><span style="font-size: 12px; font-weight: 600; color: #4A5060; background: #F0F2F6; border-radius: 6px; padding: 3px 8px">유지</span></td></tr>
+              <tr><th scope="row" style="text-align: left; padding: 12px 16px; font-weight: 600; vertical-align: top">색</th><td style="padding: 12px 16px; vertical-align: top; color: #4A5060">채도 낮은 파스텔, 보라 그림자</td><td style="padding: 12px 16px; vertical-align: top">파스텔 + 포인트 한 곳만 진한 색</td><td style="padding: 12px 16px; vertical-align: top"><span style="font-size: 12px; font-weight: 600; color: #2457F5; background: #E9EFFF; border-radius: 6px; padding: 3px 8px">수정</span></td></tr>
+              <tr><th scope="row" style="text-align: left; padding: 12px 16px; font-weight: 600; vertical-align: top">질감</th><td style="padding: 12px 16px; vertical-align: top; color: #4A5060">종이 결, 물자국</td><td style="padding: 12px 16px; vertical-align: top">종이 결, 물자국</td><td style="padding: 12px 16px; vertical-align: top"><span style="font-size: 12px; font-weight: 600; color: #4A5060; background: #F0F2F6; border-radius: 6px; padding: 3px 8px">유지</span></td></tr>
+              <tr><th scope="row" style="text-align: left; padding: 12px 16px; font-weight: 600; vertical-align: top">구도</th><td style="padding: 12px 16px; vertical-align: top; color: #4A5060">인물은 아래 2/3, 위는 여백</td><td style="padding: 12px 16px; vertical-align: top">손글씨 한 줄을 여백에 넣기</td><td style="padding: 12px 16px; vertical-align: top"><span style="font-size: 12px; font-weight: 600; color: #1F6B3F; background: #EAF6EF; border-radius: 6px; padding: 3px 8px">새로</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div style="display: flex; justify-content: flex-end"><button type="button" style="min-height: 44px; padding: 0 18px; border-radius: 10px; border: 0; background: #16181D; color: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">v1 저장</button></div>
+      </section>
+
+      <section style="background: #FFFFFF; border: 1px solid #E3E6EC; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h2 style="margin: 0; font-size: 20px; font-weight: 700">일관성 체크</h2>
+          <span style="font-size: 14px; color: #5A6070">내 시트로 그린 새 그림 2~4장이 한 그림체로 보이는지 봐요</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px">
+          <div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 12px; background: #EEF1F6; color: #4A5060; display: flex; align-items: center; justify-content: center; font-size: 13px">새 그림 1</div>
+          <div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 12px; border: 2px solid #E8A15C; box-sizing: border-box; background: #EEF1F6; color: #4A5060; display: flex; align-items: center; justify-content: center; font-size: 13px">새 그림 2</div>
+          <div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 12px; background: #EEF1F6; color: #4A5060; display: flex; align-items: center; justify-content: center; font-size: 13px">새 그림 3</div>
+          <label style="width: 100%; aspect-ratio: 1 / 1; box-sizing: border-box; border: 2px dashed #9DB4FA; background: #F7F9FF; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 600; color: #2457F5; cursor: pointer">+ 추가<input type="file" accept="image/*" style="position: absolute; width: 1px; height: 1px; opacity: 0"></label>
+        </div>
+        <div><button type="button" style="min-height: 48px; padding: 0 22px; border-radius: 12px; border: 0; background: #2457F5; color: #FFFFFF; font-family: inherit; font-size: 15px; font-weight: 600; cursor: pointer">일관성 체크</button></div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; border-top: 1px solid #E3E6EC; padding-top: 16px">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <strong style="font-size: 14px; color: #8A3F06">흔들리는 항목 · 명암</strong>
+            <span style="font-size: 14px; line-height: 1.6; color: #3A4050">새 그림 2만 명암이 3단계예요. 중간 톤 하나를 빼요.</span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <strong style="font-size: 14px; color: #1F7A44">잘 지킨 항목 · 선</strong>
+            <span style="font-size: 14px; line-height: 1.6; color: #3A4050">세 장 모두 갈색 외곽선과 끝 처리가 같아요.</span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <strong style="font-size: 14px">다음에 의식할 규칙</strong>
+            <span style="font-size: 14px; line-height: 1.6"><span style="background: #FFE58A; padding: 1px 6px; border-radius: 4px">명암은 2단계까지만</span></span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <aside style="flex: 1 1 300px; max-width: 360px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+      <div style="background: #FFFFFF; border: 1px solid #E3E6EC; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 14px">
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; color: #2457F5">코치 노트 · STEP 06</div>
+        <h2 style="margin: 0; font-size: 18px; font-weight: 700; line-height: 1.4">배운 규칙을 내 것으로 정리해요</h2>
+        <ol style="margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.7; color: #3A4050; display: flex; flex-direction: column; gap: 6px">
+          <li>2단계 시트에서 남길 규칙과 바꿀 규칙을 정해요.</li>
+          <li>내 시트로 새 그림을 그려 일관성을 확인해요.</li>
+          <li>이제부터 채점 기준은 내 시트예요.</li>
+        </ol>
+        <div style="border-top: 1px solid #E3E6EC; padding-top: 14px; display: flex; flex-direction: column; gap: 8px">
+          <div style="font-size: 13px; font-weight: 600; color: #4A5060">완료 기준 · 직접 표시</div>
+          <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #3A4050">새 그림 3장이 내 시트 기준으로 일관될 때</p>
+          <label style="display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; cursor: pointer"><input type="checkbox" style="width: 20px; height: 20px"> 이 단계 완료로 표시</label>
+        </div>
+      </div>
+      <div style="background: #16181D; color: #FFFFFF; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 10px">
+        <strong style="font-size: 16px">완주하면</strong>
+        <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #C3C8D2">내 시트 v1을 백업해 두고, 다음 그림체 프로젝트에서 섞을 재료로 써요.</p>
+        <a href="Projects.html" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 10px; background: #FFFFFF; color: #16181D; text-decoration: none; font-size: 14px; font-weight: 600">작업대로 돌아가기</a>
+      </div>
+    </aside>
+  </div>
+
+  <div style="display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid #E3E6EC; padding-top: 20px">
+    <a href="Step5.html" style="display: inline-flex; align-items: center; min-height: 48px; padding: 0 18px; border-radius: 12px; color: #4A5060; text-decoration: none; font-size: 15px">← 5단계 변주</a>
+    <a href="Projects.html" style="display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 22px; border-radius: 12px; background: #2457F5; color: #FFFFFF; text-decoration: none; font-size: 15px; font-weight: 600">작업대로</a>
+  </div>
+</main>
+</div>
+</body>
+</html>

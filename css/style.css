@@ -307,6 +307,8 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
 @keyframes blink { to { opacity: 0.5; } }
 .records:has(> .live-card) > p { display: none; }
 .brief { margin: 8px 0; }
+.brief summary::before { content: '▸'; margin-right: 6px; }
+.brief[open] summary::before { content: '▾'; }
 .brief summary { cursor: pointer; font-weight: 800; min-height: var(--tap); display: flex; align-items: center; }
 .record-actions .danger { margin-left: auto; }
 

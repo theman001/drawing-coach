@@ -1,0 +1,116 @@
+/* 드로잉 코치 리뉴얼 디자인 토큰 — "블루 펜슬 작업대"
+ * 라이트 테마가 기준(디자인 검증 완료). 다크 테마는 같은 역할의 값을 제안만 해 두었다(미검증).
+ * 컴포넌트는 이 변수만 참조하고 HEX를 직접 쓰지 않는다.
+ */
+:root {
+  /* ---- 색: 바탕/면 ---- */
+  --c-bg: #F5F6F8;            /* 페이지 바탕 */
+  --c-surface: #FFFFFF;       /* 카드, 헤더, 입력 */
+  --c-surface-muted: #EEF1F6; /* 팁 카드, 빈 이미지 슬롯 */
+  --c-surface-sunken: #F5F6F8;/* 표 머리, 통계 타일 */
+
+  /* ---- 색: 글자 ---- */
+  --c-ink: #16181D;           /* 본문, 제목 */
+  --c-ink-2: #3A4050;         /* 보조 본문 (리스트, 설명) */
+  --c-ink-3: #4A5060;         /* 설명, 비활성 메뉴 */
+  --c-ink-4: #5A6070;         /* 메타 정보 (시간, 개수) — 흰 바탕 6:1 */
+
+  /* ---- 색: 선 ---- */
+  --c-line: #E3E6EC;          /* 카드 테두리, 구분선 */
+  --c-line-strong: #C9CFDA;   /* 입력창, 보조 버튼 테두리 */
+  --c-line-dashed: #B9C1CF;   /* 점선 추가 버튼 */
+
+  /* ---- 색: 포인트 (블루 펜슬) ---- */
+  --c-accent: #2457F5;        /* 주 버튼, 현재 단계, 링크, 단계 번호 — 흰 글자 대비 5.6:1 */
+  --c-accent-hover: #1A3FC0;
+  --c-accent-soft: #E9EFFF;   /* 활성 메뉴 배경, 배지, 선택 레퍼런스 */
+  --c-accent-softer: #F7F9FF; /* 업로드 영역, 선택된 카드 */
+  --c-accent-mid: #9DB4FA;    /* 업로드 점선, 진행 중 막대 */
+
+  /* ---- 색: 형광펜 ("다음에 고칠 것" 전용) ---- */
+  --c-marker: #FFE58A;
+  --c-marker-soft: #FFF8D6;
+
+  /* ---- 색: 상태 ---- */
+  --c-ok: #1F8A4C;            /* 완료 원, 연결됨 점 */
+  --c-ok-text: #1F7A44;
+  --c-ok-soft: #EAF6EF;
+  --c-warn-text: #8A3F06;
+  --c-warn-text-2: #9A4A08;
+  --c-warn-soft: #FFF1E3;
+  --c-warn-softer: #FFF4EA;
+  --c-warn-line: #F2C9A0;
+  --c-danger: #B42318;
+  --c-danger-line: #F1B5AE;
+  --c-inverse: #16181D;       /* 어두운 CTA 띠, 보조 강조 버튼 */
+  --c-inverse-ink-2: #C3C8D2;
+
+  /* ---- 글꼴 ---- */
+  --font-sans: 'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  /* 글자 크기 (px) */
+  --fs-display: 60px;  /* 홈 히어로 h1 */
+  --fs-h1: 36px;       /* 페이지 제목 */
+  --fs-h1-project: 28px;/* 프로젝트 제목 */
+  --fs-h2-section: 30px;/* 홈 섹션 제목 */
+  --fs-h2: 20px;       /* 카드 제목 */
+  --fs-h3: 18px;       /* 코치 노트 제목, 작은 카드 제목 */
+  --fs-body-lg: 16px;
+  --fs-body: 15px;
+  --fs-small: 14px;
+  --fs-meta: 13px;
+  --fs-tiny: 12px;     /* 단계 상태 라벨, 배지 */
+
+  /* ---- 간격 (8 기준) ---- */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px;
+  --sp-6: 24px; --sp-7: 28px; --sp-8: 32px; --sp-12: 48px; --sp-18: 72px;
+
+  /* ---- 모서리 ---- */
+  --r-xs: 4px;   /* 형광펜 하이라이트 */
+  --r-sm: 6px;   /* 배지 */
+  --r-md: 10px;  /* 입력, 작은 버튼, 메뉴 항목 */
+  --r-lg: 12px;  /* 주 버튼, 단계 알약, 이미지 슬롯 */
+  --r-xl: 16px;  /* 카드 */
+  --r-2xl: 20px; /* 히어로 카드, 이어서 하기 카드, 모달 */
+  --r-pill: 999px;
+
+  /* ---- 그림자 (두 곳에서만 사용) ---- */
+  --shadow-raised: 0 12px 32px rgba(22, 24, 29, 0.06);  /* 히어로 루프 카드, 이어서 하기 카드 */
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.25);
+
+  /* ---- 레이아웃 ---- */
+  --container: 1200px;
+  --gutter: 32px;
+  --header-h: 64px;
+  --aside-w: 360px;     /* 코치 노트 최대 폭 */
+  --touch: 44px;        /* 최소 터치 높이 */
+  --btn-h: 48px;        /* 주 버튼 높이 */
+}
+
+/* 한국어 단어 중간 줄바꿈 방지 — 목업 캡처에서 "채 / 점받아요"처럼 끊기던 문제 */
+:root { word-break: keep-all; overflow-wrap: anywhere; }
+
+/* 다크 테마 제안값 (미검증 — 구현 후 스크린샷으로 대비 확인 필요) */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    --c-bg: #111318;
+    --c-surface: #191C22;
+    --c-surface-muted: #22262E;
+    --c-surface-sunken: #15181D;
+    --c-ink: #F1F3F7;
+    --c-ink-2: #D2D6DE;
+    --c-ink-3: #B4BAC6;
+    --c-ink-4: #9AA1AF;
+    --c-line: #2A2F38;
+    --c-line-strong: #3A404B;
+    --c-line-dashed: #4A5160;
+    --c-accent: #5B82FF;
+    --c-accent-hover: #7D9CFF;
+    --c-accent-soft: #1E2A4D;
+    --c-accent-softer: #18203A;
+    --c-accent-mid: #3E5BB5;
+    --c-marker: #5C4E12;
+    --c-marker-soft: #2E2814;
+  }
+}
