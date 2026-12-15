@@ -25,8 +25,17 @@ export async function settingsView(_, ctx) {
 
   // ---------- form ----------
   let editing = null;
+  // platform picker: a segmented control (radio group) that quacks like a <select>: .value, change events
+  const providerBox = h('div', { id: 'conn-provider', class: 'segmented', role: 'radiogroup', 'aria-labelledby': 'conn-provider-label' },
+    Object.entries(PROVIDERS).map(([k, p], i) => h('label', { class: 'seg' },
+      h('input', { type: 'radio', name: 'conn-provider', value: k, checked: i === 0, class: 'visually-hidden' }), h('span', {}, p.label))));
   const f = {
-    provider: h('select', { id: 'conn-provider' }, Object.entries(PROVIDERS).map(([k, p]) => h('option', { value: k }, p.label))),
+    provider: {
+      el: providerBox,
+      get value() { return providerBox.querySelector('input:checked')?.value; },
+      set value(v) { providerBox.querySelectorAll('input').forEach((r) => { r.checked = r.value === v; }); },
+      addEventListener: (type, fn) => providerBox.addEventListener(type, fn),
+    },
     name: h('input', { id: 'conn-name', maxlength: 60, placeholder: '예: 내 GPT', autocomplete: 'off' }),
     model: h('select', { id: 'conn-model' }),
     imageModel: h('select', { id: 'conn-image-model' }),
@@ -62,7 +71,7 @@ export async function settingsView(_, ctx) {
   f.provider.addEventListener('change', () => applyProvider());
 
   const formTitle = h('h2', {}, '새 연결 추가');
-  const submit = h('button', { type: 'submit', class: 'btn primary' }, '연결 저장');
+  const submit = h('button', { type: 'submit', class: 'btn dark' }, '연결 저장');
   const cancel = h('button', { type: 'button', class: 'btn ghost', hidden: true }, '수정 취소');
   const reset = () => {
     editing = null;
@@ -80,10 +89,11 @@ export async function settingsView(_, ctx) {
 
   const field = (label, input, ...extra) => h('label', { class: 'field' }, h('span', {}, label), input, ...extra);
   const form = h('form', { class: 'form', id: 'conn-form', novalidate: false },
-    field('플랫폼', f.provider),
+    h('div', { class: 'field' }, h('span', { id: 'conn-provider-label' }, '플랫폼'), f.provider.el),
     field('이름', f.name),
-    field('추론 모델', f.model, h('small', { class: 'muted' }, '그림을 보고 분석·피드백하는 코치 모델이에요.')),
-    field('이미지 생성 모델', f.imageModel, h('small', { class: 'muted' }, '그림을 만들어 낼 때 쓸 모델이에요.')),
+    h('div', { class: 'field-row' },
+      field('추론 모델', f.model, h('small', { class: 'muted' }, '그림을 보고 분석·피드백하는 코치 모델이에요.')),
+      field('이미지 생성 모델', f.imageModel, h('small', { class: 'muted' }, '그림을 만들어 낼 때 쓸 모델이에요.'))),
     h('div', { class: 'field' }, h('label', { for: 'conn-key' }, 'API 키'), h('div', { class: 'row nowrap' }, f.apiKey, keyToggle)),
     field('Base URL', f.baseUrl),
     h('div', { class: 'row' }, submit, cancel));
@@ -169,11 +179,17 @@ export async function settingsView(_, ctx) {
   };
 
   reset();
-  return h('div', { class: 'stack' },
-    intro,
-    notice,
-    conns.length > 0 && section('내 AI 연결',
-      h('div', { class: 'conn-list' }, conns.map(card)),
-      h('p', {}, h('a', { href: '#/projects', class: 'btn primary' }, '프로젝트로 가기 →'))),
-    h('section', { class: 'card' }, formTitle, form));
+  return h('div', { class: 'stack settings' },
+    h('div', { class: 'settings-side stack' },
+      intro,
+      h('ul', { class: 'plain-list' },
+        h('li', {}, '플랫폼, 모델, API 키, 주소를 한 묶음(연결)으로 저장해요.'),
+        h('li', {}, '연결은 여러 개 둘 수 있고, 하나를 기본으로 정해요.'),
+        h('li', {}, '연결 테스트는 짧은 요청 한 번이라 금방 끝나요.')),
+      notice),
+    h('div', { class: 'settings-main stack' },
+      conns.length > 0 && section('내 AI 연결',
+        h('div', { class: 'conn-list' }, conns.map(card)),
+        h('p', {}, h('a', { href: '#/projects', class: 'btn primary' }, '프로젝트로 가기 →'))),
+      h('section', { class: 'card' }, formTitle, form)));
 }

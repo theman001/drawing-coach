@@ -1,4 +1,4 @@
-import { expect, test } from './helpers.mjs';
+import { expect, pickProvider, test } from './helpers.mjs';
 
 test('첫 접속 → 설정 화면 → 연결 등록·수정·기본 지정·삭제', async ({ page }) => {
   await page.goto('/');
@@ -7,17 +7,17 @@ test('첫 접속 → 설정 화면 → 연결 등록·수정·기본 지정·삭
   await expect(page.locator('.notice')).toContainText('평문');
 
   // only the three platforms; each one fills its own reasoning + image model lists
-  await expect(page.locator('#conn-provider option')).toHaveText(['OpenAI (GPT)', 'Google (Gemini)', 'xAI (Grok)']);
+  await expect(page.locator('#conn-provider label')).toHaveText(['OpenAI (GPT)', 'Google (Gemini)', 'xAI (Grok)']);
   await expect(page.locator('#conn-model')).toHaveValue('gpt-6.3-astra');
   await expect(page.locator('#conn-image-model')).toHaveValue('gpt-image-2.6-sunburst');
   await expect(page.locator('#conn-base')).toHaveValue('https://api.openai.com/v1');
   await expect(page.locator('#conn-model option')).toHaveCount(5);
   await expect(page.locator('#conn-image-model option')).toHaveCount(4);
-  await page.selectOption('#conn-provider', 'gemini');
+  await pickProvider(page, 'gemini');
   await expect(page.locator('#conn-model')).toHaveValue('gemini-4-carbon');
   await expect(page.locator('#conn-image-model')).toHaveValue('gemini-nano-banana-3');
   await expect(page.locator('#conn-image-model option')).toContainText(['gemini-3-pro-image']);
-  await page.selectOption('#conn-provider', 'openai');
+  await pickProvider(page, 'openai');
   await expect(page.locator('#conn-base')).toHaveValue('https://api.openai.com/v1');
 
   // key show/hide toggle
@@ -52,7 +52,7 @@ test('첫 접속 → 설정 화면 → 연결 등록·수정·기본 지정·삭
   await expect(gpt).toContainText('gpt-image-2.5-flare');
 
   // second connection, switching provider refills models/base
-  await page.selectOption('#conn-provider', 'xai');
+  await pickProvider(page, 'xai');
   await expect(page.locator('#conn-model')).toHaveValue('grok-4.7');
   await expect(page.locator('#conn-image-model')).toHaveValue('grok-imagine-image-2.0');
   await expect(page.locator('#conn-base')).toHaveValue('https://api.x.ai/v1');

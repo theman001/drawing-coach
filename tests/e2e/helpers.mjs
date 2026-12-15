@@ -74,10 +74,13 @@ export async function mockLLM(page, reply = (body) => cannedReply(promptOf(body)
   return calls;
 }
 
+/** The platform picker is a segmented radio group: click the segment. */
+export const pickProvider = (page, provider) => page.locator(`#conn-provider label:has(input[value="${provider}"])`).click();
+
 export async function addConnection(page, { provider = 'openai', name, model, imageModel, apiKey = KEY, baseUrl } = {}) {
   await page.goto('/#/settings');
   const before = await page.locator('.conn').count();
-  await page.selectOption('#conn-provider', provider);
+  await pickProvider(page, provider);
   if (name) await page.fill('#conn-name', name);
   if (model) await page.selectOption('#conn-model', model);
   if (imageModel) await page.selectOption('#conn-image-model', imageModel);
