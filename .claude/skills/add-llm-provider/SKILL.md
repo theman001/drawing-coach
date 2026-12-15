@@ -1,0 +1,56 @@
+---
+name: add-llm-provider
+description: 드로잉 코치에 새 AI 플랫폼(LLM 제공자)을 추가하거나 기존 플랫폼의 모델 추천 목록·엔드포인트를 바꿀 때 쓰는 절차. PROVIDERS 등록 → 요청/응답 어댑터 → 연결 테스트 → 목 서버·e2e 테스트까지.
+---
+
+# 새 AI 플랫폼 추가하기
+
+모든 플랫폼은 `js/llm.js`의 `callLLM(cfg, { system, text, images })` 하나로 호출된다.
+화면 코드는 플랫폼을 모른다. **`js/llm.js`와 테스트만 고치면 된다.**
+
+## 0. 먼저 확인
+- 공식 문서에서 확인: 엔드포인트, 인증 헤더, 이미지 입력 형식, 응답에서 텍스트 위치, **브라우저 직접 호출(CORS) 허용 여부**.
+  CORS를 막는 플랫폼은 이 앱(서버 없음)에서 못 쓴다. 그럴 땐 추가하지 말고 사용자에게 알린다.
+- 추천 모델 ID는 공식 모델 목록 페이지에서 **현재 값**을 복사한다. 추측 금지. 확인한 날짜를 `PROVIDERS` 위 주석에 남긴다.
+- OpenAI 호환(`/chat/completions`)이면 새 포맷이 필요 없다 → 2단계를 건너뛴다.
+
+## 1. `PROVIDERS`에 등록 (`js/llm.js`)
+```js
+myprov: {
+  label: '표시 이름',            // 설정 화면 select에 보임
+  format: 'openai',             // 'openai' | 'anthropic' | 'gemini' | 새 포맷 키
+  base: 'https://api.example.com/v1',   // 기본 Base URL (끝 슬래시 없이)
+  needsKey: true,               // false면 키 입력이 (선택)이 된다 (로컬 LLM처럼)
+  vision: true,                 // true | false | ['이미지 되는-모델-id', ...]
+  models: ['model-a', 'model-b'],   // datalist 추천. 첫 번째가 기본값
+},
+```
+- `vision`이 `false`거나 배열에 없는 모델이면, 이미지 요청 전에 확인창으로 경고한다 (`supportsVision`).
+- 백업 불러오기는 `PROVIDERS`에 없는 플랫폼을 거절하므로 키 이름(`myprov`)은 나중에 바꾸지 않는다.
+
+## 2. (새 포맷일 때만) `BUILD`와 `PARSE` 추가
+- `BUILD[format]({ base, cfg, system, text, imgs })` → `{ url, headers, body }`
+  - `imgs`는 `[{ mime, data(base64) }]`. **이미지가 없으면 텍스트만 보내는 가장 단순한 형태**로 보낸다 (텍스트 전용 모델 호환).
+  - 키는 헤더로만. URL 쿼리스트링에 키를 넣지 않는다 (로그·리퍼러로 샌다).
+- `PARSE[format](json)` → 문자열. 옵셔널 체이닝으로 방어하고, 못 찾으면 `''`를 돌려준다 (그러면 "빈 답장" 안내가 뜬다).
+- 오류 번역은 `httpError`가 공통 처리한다. 플랫폼이 특이한 코드로 키 오류를 주면(예: Gemini는 400 + "API key not valid") 거기에 조건을 더한다.
+- `console.log(cfg)` 같은 디버그 출력은 남기지 않는다. 키가 찍힌다.
+
+## 3. 설정 화면 안내 (선택)
+- 플랫폼 특유의 주의사항이 있으면 `js/views/settings.js`에 `localHint`/`deepseekHint`처럼 힌트 문단을 추가하고 `applyProvider`에서 보이게 한다.
+- README의 "플랫폼별 키 발급처" 표에 한 줄 추가.
+
+## 4. 테스트
+1. `tests/fake-llm.mjs`: 새 포맷이면 경로 분기를 추가해 그 플랫폼 응답 모양을 흉내 낸다 (`cannedReply(prompt)` 재사용).
+2. `tests/e2e/helpers.mjs`: `LLM_HOSTS` 정규식에 새 호스트 추가, 새 포맷이면 `shape()`/`promptOf()`/`systemOf()`에 분기 추가.
+3. `tests/e2e/providers.spec.mjs`의 `CASES`에 한 줄 추가: 기대 URL, 인증 헤더 검사, 포맷.
+4. 새 포맷이면 "이미지 필드 형식" 테스트에 그 플랫폼을 넣어 이미지 필드 모양을 검증한다.
+5. `tests/e2e/fake-server.spec.mjs`에 `[provider, baseUrl]`을 추가해 실제 CORS 왕복을 확인한다.
+6. 실행:
+   ```bash
+   npx playwright test tests/e2e/providers.spec.mjs tests/e2e/fake-server.spec.mjs
+   npm test
+   ```
+
+## 5. 실제 키로 수동 확인 (가능하면)
+`npm start` → 설정에서 연결 추가 → "연결 테스트" → 2단계 해부로 이미지 요청까지 한 번. 응답 시간이 표시되고 기록이 남으면 끝.
