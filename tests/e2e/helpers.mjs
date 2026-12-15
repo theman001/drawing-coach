@@ -1,5 +1,26 @@
-import { expect } from '@playwright/test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test as base, expect } from '@playwright/test';
 import { cannedReply } from '../fake-llm.mjs';
+
+export { expect };
+
+/**
+ * Playwright's WebKit contexts are ephemeral — the same data store as Safari Private Browsing,
+ * where IndexedDB refuses Blobs. Give WebKit a throwaway persistent profile (= a normal Safari tab).
+ * The ephemeral `browser.newContext()` is still there for private-browsing tests.
+ */
+export const test = base.extend({
+  context: async ({ context, browserName, playwright, headless, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL }, use) => {
+    if (browserName !== 'webkit') return use(context);
+    const dir = await mkdtemp(join(tmpdir(), 'drawing-coach-webkit-'));
+    const ctx = await playwright.webkit.launchPersistentContext(dir, { headless, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL });
+    await use(ctx);
+    await ctx.close();
+    await rm(dir, { recursive: true, force: true });
+  },
+});
 
 export const KEY = 'sk-test-SECRET-1234567890';
 const LLM_HOSTS = /api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.deepseek\.com|localhost:11434/;

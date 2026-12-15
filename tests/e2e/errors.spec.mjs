@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test';
-import { addConnection, countRows, createProject, KEY, makeImages, mockLLM, uploadRefs } from './helpers.mjs';
+import { addConnection, countRows, createProject, KEY, makeImages, mockLLM, uploadRefs, expect, test } from './helpers.mjs';
 
 const CASES = [
   { name: '401 키 오류', reply: { status: 401, body: { error: { message: `Incorrect API key provided: ${KEY}` } } }, expect: 'API 키가 통과되지 않았어요' },
@@ -60,4 +59,15 @@ test('연결이 없으면 AI 대신 설정으로 안내', async ({ page }) => {
   await page.getByRole('button', { name: /그림체 해부하기/ }).click();
   await expect(page.locator('.status.error')).toContainText('먼저 AI 연결을 등록해 주세요');
   await expect(page.locator('.status.error a')).toHaveAttribute('href', '#/settings');
+});
+
+test('Safari 비공개 탭(이미지 저장 불가): 멈추지 않고 일반 탭을 안내', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'webkit', 'IndexedDB가 Blob을 거절하는 건 WebKit 비영속(비공개 브라우징) 세션뿐');
+  const ctx = await browser.newContext(); // ephemeral = Safari Private Browsing
+  const page = await ctx.newPage();
+  await createProject(page, '비공개 탭');
+  await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
+  await expect(page.locator('.status.error')).toContainText('일반 탭에서 열어 주세요');
+  expect(await countRows(page, 'images')).toBe(0);
+  await ctx.close();
 });

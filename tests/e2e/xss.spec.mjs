@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test';
-import { addConnection, createProject, mockLLM, uploadRefs } from './helpers.mjs';
+import { addConnection, createProject, mockLLM, uploadRefs, expect, test } from './helpers.mjs';
 
 const EVIL = [
   '# 해부 결과',
