@@ -19,3 +19,4 @@ package.json
 package-lock.json
 playwright.config.mjs
 wrangler.jsonc
+.wrangler
