@@ -1,7 +1,7 @@
 // Service worker: opens the app shell offline. Never touches IndexedDB (user data).
 // Same-origin GET → network first (online = always the latest files), cache only when the network fails.
 // Adding or renaming an app shell file? Update SHELL *and* bump VERSION (a byte change is what triggers an update).
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = `drawing-coach-${VERSION}`;
 const SHELL = [
   './', // not index.html: some hosts redirect it to ./, and a redirected response can't answer a navigation

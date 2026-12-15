@@ -17,7 +17,7 @@ const ICONS = [
 function draw({ size, kind }) {
   const c = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const x = c.getContext('2d');
-  const BG = '#e0603a', INK = '#2a2522';
+  const BG = '#2b4eff', INK = '#2a2522';
   x.scale(size / 100, size / 100);
 
   x.fillStyle = BG;
