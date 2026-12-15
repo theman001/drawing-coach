@@ -2,17 +2,22 @@
 // Browser smoke test: real static server + real fake LLM server (CORS included),
 // walks the main flow once, then screenshots key screens on iPad / mobile / desktop, light + dark.
 //
-//   node .claude/skills/browser-smoke-test/smoke.mjs [--out screenshots] [--headed]
+//   node .claude/skills/browser-smoke-test/smoke.mjs [--out screenshots] [--headed] [--browser chromium|webkit]
+//   --browser webkit: Safari engine with touch + mobile viewport emulation, files prefixed webkit-
 //
 // Exit code 1 on any console error, page error or failed step.
-import { mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium, webkit } from '@playwright/test';
 import { startStatic } from '../../../scripts/serve.mjs';
 import { startFakeLLM } from '../../../tests/fake-llm.mjs';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 const OUT = arg('--out', 'screenshots');
+const BROWSER = arg('--browser', 'chromium');
+if (!['chromium', 'webkit'].includes(BROWSER)) throw new Error(`--browser chromium|webkit (got ${BROWSER})`);
+const PREFIX = BROWSER === 'webkit' ? 'webkit-' : '';
 const PORT = Number(process.env.SMOKE_PORT) || 4183; // app on PORT, fake LLM on PORT + 1
 const APP = `http://127.0.0.1:${PORT}`;
 const FAKE = `http://127.0.0.1:${PORT + 1}/v1`;
@@ -24,10 +29,20 @@ const VIEWPORTS = {
 };
 
 const servers = [await startStatic(PORT), await startFakeLLM(PORT + 1)];
-const browser = await chromium.launch({ headless: !process.argv.includes('--headed') });
-const page = await browser.newPage({ viewport: VIEWPORTS['desktop-1440x900'] });
+const headless = !process.argv.includes('--headed');
+const viewport = VIEWPORTS['desktop-1440x900'];
+// Plain WebKit contexts act like Safari Private Browsing (IndexedDB refuses Blobs),
+// so WebKit gets a throwaway persistent profile = a normal Safari tab.
+const profile = BROWSER === 'webkit' && await mkdtemp(join(tmpdir(), 'drawing-coach-smoke-'));
+const browser = profile
+  ? await webkit.launchPersistentContext(profile, { headless, viewport, isMobile: true, hasTouch: true })
+  : await chromium.launch({ headless });
+const page = profile ? browser.pages()[0] : await browser.newPage({ viewport });
 const problems = [];
-page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
+// WebKit: page.screenshot injects its own <style>, which the app's CSP (rightly) refuses. Ignore only that.
+let shooting = false;
+const shot = async (file) => { shooting = true; await page.screenshot({ path: join(OUT, `${PREFIX}${file}`), fullPage: true }); shooting = false; };
+page.on('console', (m) => m.type() === 'error' && !(shooting && /^Refused to apply a stylesheet/.test(m.text())) && problems.push(`console: ${m.text()}`));
 page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 page.on('dialog', (d) => d.accept());
 
@@ -65,7 +80,7 @@ try {
     await page.waitForURL(/#\/settings$/);
     await page.getByRole('heading', { name: /어서 와요/ }).waitFor();
     await mkdir(OUT, { recursive: true });
-    await page.screenshot({ path: join(OUT, 'desktop-1440x900-welcome.png'), fullPage: true });
+    await shot('desktop-1440x900-welcome.png');
   });
   await step('로컬 LLM 연결 등록 + 연결 테스트 (가짜 서버, 실제 CORS)', async () => {
     await page.selectOption('#conn-provider', 'local');
@@ -126,11 +141,13 @@ try {
         for (const [name, hash] of Object.entries(screens)) {
           await page.goto(`${APP}/${hash}`);
           await page.locator('main > *').first().waitFor();
+          // blob: images decode async (WebKit is slower): shoot only once every <img> has loaded
+          await page.waitForFunction(() => [...document.images].every((i) => i.complete), null, { timeout: 5000 });
           await page.waitForTimeout(150);
           // layout check: nothing may overflow the viewport horizontally
           const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
           if (overflow > 1) problems.push(`${vpName}/${name}: 가로 넘침 ${overflow}px`);
-          await page.screenshot({ path: join(OUT, `${vpName}-${scheme}-${name}.png`), fullPage: true });
+          await shot(`${vpName}-${scheme}-${name}.png`);
         }
       });
     }
@@ -140,6 +157,7 @@ try {
   console.log('FAILED');
 } finally {
   await browser.close();
+  if (profile) await rm(profile, { recursive: true, force: true });
   servers.forEach((s) => s.close());
 }
 
