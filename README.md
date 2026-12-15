@@ -123,10 +123,13 @@ sudo systemctl restart ollama
 
 ```bash
 npm install                      # 테스트 도구(Playwright)만 설치돼요. 앱은 빌드 없이 동작해요.
-npx playwright install chromium
-npm test                         # 단위 테스트(node --test) + e2e(Playwright, Chromium)
+npx playwright install chromium webkit
+npm test                         # 단위 테스트(node --test) + e2e(Playwright: 데스크톱 Chromium + WebKit iPad Pro 11)
 npm run smoke                    # 전체 흐름 + iPad/모바일/데스크톱 스크린샷 → screenshots/
+npm run smoke -- --browser webkit  # 같은 흐름을 Safari 엔진(WebKit)으로 → screenshots/webkit-*.png
 ```
+
+WebKit은 Safari 엔진이지만 실제 iPad는 아니에요. 사진·파일 앱 업로드, Split View, 메모리, 홈 화면은 [실제 iPad 점검표](docs/ipad-checklist.md)(10~15분)로 확인해요.
 
 e2e 테스트가 검증하는 것:
 1. 첫 접속 → 설정 이동 → 연결 등록·수정·기본 지정·삭제

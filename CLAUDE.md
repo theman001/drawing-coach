@@ -57,8 +57,8 @@ _headers              Cloudflare Pages 보안 헤더 (frame-ancestors 등 메타
 ## 테스트
 ```bash
 npm install                     # Playwright 설치 (처음 한 번)
-npx playwright install chromium # 브라우저 (처음 한 번)
-npm test                        # 단위(node --test) + e2e(Playwright, Chromium)
+npx playwright install chromium webkit # 브라우저 (처음 한 번)
+npm test                        # 단위(node --test) + e2e(Playwright: chromium + webkit-ipad)
 npm run test:unit               # 빠른 순수 로직 테스트
 npx playwright test tests/e2e/flow.spec.mjs   # 특정 스펙만
 npm run smoke                   # 전체 흐름 + iPad/모바일/데스크톱 스크린샷 → screenshots/
@@ -69,6 +69,8 @@ npm start                       # http://127.0.0.1:4173 로 앱 실행
 - 대화상자(confirm/prompt)는 클릭 **전에** `page.once('dialog', …)`로 처리한다. `waitForEvent('dialog')` 후 늦게 dismiss하면 간헐적으로 멈춘다.
 - 포트: e2e는 `APP_PORT`(기본 4173)·`FAKE_LLM_PORT`(4174), 스모크는 `SMOKE_PORT`(4183, 가짜 LLM은 +1). 여러 체크아웃을 동시에 돌릴 땐 서로 다르게 준다.
 - 토스트는 여러 개가 동시에 뜰 수 있으니 `page.locator('.toast', { hasText })`로 찾는다.
+- WebKit(`webkit-ipad` 프로젝트, iPad Pro 11)은 Playwright 기본 컨텍스트가 Safari 비공개 탭처럼 IndexedDB에 Blob을 못 넣어서,
+  `helpers.mjs`의 `test`가 영구 프로필로 바꿔 준다. 스펙은 `test`/`expect`를 `./helpers.mjs`에서 가져온다. 실제 iPad 확인은 `docs/ipad-checklist.md`.
 
 ## 커밋 규칙
 - Conventional Commits: `feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`, `style:`. 제목은 영어 또는 한국어, 50자 안팎.
