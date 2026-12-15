@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './helpers.mjs';
 
 test('첫 접속 → 설정 화면 → 연결 등록·수정·기본 지정·삭제', async ({ page }) => {
   await page.goto('/');

@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test';
-import { addConnection, countRows, createProject, makeImages, mockLLM, promptOf, systemOf } from './helpers.mjs';
+import { addConnection, countRows, createProject, makeImages, mockLLM, promptOf, systemOf, expect, test } from './helpers.mjs';
 
 const imageParts = (body) => (Array.isArray(body.messages.at(-1).content) ? body.messages.at(-1).content.filter((p) => p.type === 'image_url') : []);
 const pill = (page, n) => page.locator('.step-pill').nth(n - 1);

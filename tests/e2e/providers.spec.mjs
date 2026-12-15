@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test';
-import { addConnection, createProject, KEY, mockLLM, systemOf, uploadRefs } from './helpers.mjs';
+import { addConnection, createProject, KEY, mockLLM, systemOf, uploadRefs, expect, test } from './helpers.mjs';
 
 const bearer = (h) => h.authorization === `Bearer ${KEY}`;
 const CASES = [

@@ -62,15 +62,16 @@ export function sseEvents(format, text, size = 8) {
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-async function sse(res, format, text, cors) {
+/** pace: ms between the two halves of each event (paths under /slow/ use a longer pace for timing-sensitive tests) */
+async function sse(res, format, text, cors, pace = 10) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', ...cors });
   for (const ev of sseEvents(format, text)) {
     const bytes = Buffer.from(ev);
     const cut = Math.ceil(bytes.length / 2); // may split a UTF-8 character too
     res.write(bytes.subarray(0, cut));
-    await sleep(10);
+    await sleep(pace);
     res.write(bytes.subarray(cut));
-    await sleep(10);
+    await sleep(pace);
   }
   res.end();
 }
@@ -95,6 +96,7 @@ export function startFakeLLM(port = 4174, host = '127.0.0.1') {
       return res.end();
     }
     const path = new URL(req.url, 'http://x').pathname;
+    const pace = path.startsWith('/slow/') ? 50 : 10;
     if (req.method === 'GET' && path === '/__last') return json(res, 200, last, cors);
     let raw = '';
     for await (const chunk of req) raw += chunk;
@@ -105,18 +107,18 @@ export function startFakeLLM(port = 4174, host = '127.0.0.1') {
     if (path.endsWith('/chat/completions')) {
       const user = body.messages?.at(-1)?.content;
       const text = typeof user === 'string' ? user : (user || []).map((p) => p.text || '').join('');
-      if (body.stream === true) return sse(res, 'openai', cannedReply(text), cors);
+      if (body.stream === true) return sse(res, 'openai', cannedReply(text), cors, pace);
       return json(res, 200, { id: 'fake', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: cannedReply(text) }, finish_reason: 'stop' }] }, cors);
     }
     if (path.endsWith('/messages')) {
       const user = body.messages?.at(-1)?.content;
       const text = typeof user === 'string' ? user : (user || []).map((p) => p.text || '').join('');
-      if (body.stream === true) return sse(res, 'anthropic', cannedReply(text), cors);
+      if (body.stream === true) return sse(res, 'anthropic', cannedReply(text), cors, pace);
       return json(res, 200, { id: 'fake', type: 'message', role: 'assistant', content: [{ type: 'text', text: cannedReply(text) }], stop_reason: 'end_turn' }, cors);
     }
     if (path.endsWith(':streamGenerateContent')) {
       const text = (body.contents?.at(-1)?.parts || []).map((p) => p.text || '').join('');
-      return sse(res, 'gemini', cannedReply(text), cors);
+      return sse(res, 'gemini', cannedReply(text), cors, pace);
     }
     if (path.endsWith(':generateContent')) {
       const text = (body.contents?.at(-1)?.parts || []).map((p) => p.text || '').join('');

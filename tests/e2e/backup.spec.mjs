@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
-import { addConnection, countRows, createProject, KEY, mockLLM, uploadRefs } from './helpers.mjs';
+import { addConnection, countRows, createProject, KEY, mockLLM, uploadRefs, expect, test } from './helpers.mjs';
 
 async function download(page, click) {
   const [dl] = await Promise.all([page.waitForEvent('download'), click()]);

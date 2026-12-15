@@ -1,7 +1,6 @@
 // Streaming replies (live card) + deleting / re-asking AI records.
-import { expect, test } from '@playwright/test';
 import { cannedReply, sseEvents } from '../fake-llm.mjs';
-import { addConnection, countRows, createProject, KEY, makeImages, mockLLM, promptOf, systemOf, uploadRefs } from './helpers.mjs';
+import { addConnection, countRows, createProject, expect, KEY, makeImages, mockLLM, promptOf, systemOf, test, uploadRefs } from './helpers.mjs';
 
 const FAKE = `http://127.0.0.1:${Number(process.env.FAKE_LLM_PORT) || 4174}`;
 const DISSECT = cannedReply('분해해 줘');
@@ -64,7 +63,8 @@ test('가짜 서버 실제 스트리밍 왕복 (CORS + 시간차 조각): OpenAI
 });
 
 test('로컬 LLM(가짜 서버): 답장이 끝나기 전에 부분 텍스트가 임시 카드에 보이고, 끝나면 기록으로 바뀐다', async ({ page }) => {
-  await addConnection(page, { provider: 'local', baseUrl: `${FAKE}/v1`, apiKey: '' });
+  // /slow/: ~4s of streaming, so even a loaded WebKit worker gets to look at the page mid-reply
+  await addConnection(page, { provider: 'local', baseUrl: `${FAKE}/slow/v1`, apiKey: '' });
   const id = await createProject(page, '스트리밍');
   await uploadRefs(page, id, 1);
   await page.goto(`/#/project/${id}/2`);
@@ -81,7 +81,7 @@ test('로컬 LLM(가짜 서버): 답장이 끝나기 전에 부분 텍스트가 
     };
   }), { intervals: [30] }).toEqual({ partial: true, badge: '✍️ 코치가 쓰는 중…', status: true });
 
-  await expect(page.locator('.record')).toHaveCount(1);
+  await expect(page.locator('.record')).toHaveCount(1, { timeout: 10_000 });
   await expect(page.locator('.live-card')).toHaveCount(0);
   await expect(page.locator('.record table')).toBeVisible();
   await expect(page.locator('.record .md')).toContainText('1:5 비율');
@@ -99,7 +99,9 @@ const EVIL = [
 test('스트리밍 중 부분 응답 속 HTML·스크립트도 실행되지 않는다 (가짜 서버)', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await addConnection(page, { provider: 'local', baseUrl: `${FAKE}/v1`, apiKey: '' });
+  // /slow/: a fast fake stream can finish before the live card's first animation frame (WebKit), and
+  // then there is no mid-reply state to inspect
+  await addConnection(page, { provider: 'local', baseUrl: `${FAKE}/slow/v1`, apiKey: '' });
   const id = await createProject(page, '스트리밍 XSS');
   await uploadRefs(page, id, 1);
   await page.goto(`/#/project/${id}/3`);

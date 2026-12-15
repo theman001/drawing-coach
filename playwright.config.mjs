@@ -13,7 +13,11 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${APP_PORT}`,
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // Main target is iPad Safari: WebKit engine, iPad viewport, touch, meta viewport honored.
+    { name: 'webkit-ipad', use: { ...devices['iPad Pro 11'] } },
+  ],
   webServer: [
     { command: `node scripts/serve.mjs ${APP_PORT}`, url: `http://127.0.0.1:${APP_PORT}/index.html`, reuseExistingServer: !process.env.CI },
     { command: `node tests/fake-llm.mjs ${LLM_PORT}`, url: `http://127.0.0.1:${LLM_PORT}/__last`, reuseExistingServer: !process.env.CI },

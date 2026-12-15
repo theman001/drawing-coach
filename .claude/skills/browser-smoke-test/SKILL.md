@@ -1,6 +1,6 @@
 ---
 name: browser-smoke-test
-description: 드로잉 코치를 실제 브라우저(Playwright Chromium)와 가짜 LLM 서버로 끝까지 돌려 보고, iPad·모바일·데스크톱(라이트/다크) 스크린샷으로 레이아웃을 확인하는 절차. UI나 CSS를 바꾼 뒤, 또는 커밋·배포 전에 쓴다.
+description: 드로잉 코치를 실제 브라우저(Playwright Chromium, `--browser webkit`이면 Safari 엔진)와 가짜 LLM 서버로 끝까지 돌려 보고, iPad·모바일·데스크톱(라이트/다크) 스크린샷으로 레이아웃을 확인하는 절차. UI나 CSS를 바꾼 뒤, 또는 커밋·배포 전에 쓴다.
 ---
 
 # 브라우저 스모크 테스트
@@ -9,7 +9,9 @@ description: 드로잉 코치를 실제 브라우저(Playwright Chromium)와 가
 ```bash
 npm run smoke          # = node .claude/skills/browser-smoke-test/smoke.mjs
 ```
-옵션: `--out <폴더>` (기본 `screenshots/`, git 무시됨), `--headed` (브라우저 창 보이기).
+옵션: `--out <폴더>` (기본 `screenshots/`, git 무시됨), `--headed` (브라우저 창 보이기),
+`--browser webkit` (Safari 엔진 + 터치·모바일 뷰포트 에뮬레이션, 파일 이름 앞에 `webkit-`. 먼저 `npx playwright install webkit`).
+WebKit 스크린샷은 같은 이름의 Chromium 스크린샷과 나란히 비교한다 (글자 잘림, 가로 넘침, 스테퍼, 표, 다크 모드, `:has()` 체크 표시).
 
 ## 스크립트가 하는 일 (`smoke.mjs`)
 1. 정적 서버(`scripts/serve.mjs`, 4183)와 **가짜 LLM 서버**(`tests/fake-llm.mjs`, 4184)를 띄운다.
@@ -44,6 +46,7 @@ cp screenshots/desktop-1440x900-light-settings.png docs/screenshots/desktop-sett
 
 ## 실패했을 때
 - 포트 충돌(4183/4184): 다른 프로세스를 확인하거나 `SMOKE_PORT=4283 npm run smoke`처럼 바꾼다 (가짜 LLM은 +1).
-- `browserType.launch: Executable doesn't exist`: `npx playwright install chromium`.
+- `browserType.launch: Executable doesn't exist`: `npx playwright install chromium` (WebKit이면 `webkit`).
+- WebKit에서 `Refused to apply a stylesheet …` 콘솔 오류는 `page.screenshot`이 넣는 스타일을 CSP가 막는 것이라 스크린샷 중에만 무시한다. 그 밖에 나오면 앱 문제다.
 - 특정 단계 실패: `--headed`로 다시 돌려 화면을 보거나, 같은 흐름의 e2e(`npx playwright test tests/e2e/flow.spec.mjs --trace on`)로 트레이스를 남긴다.
 - 프롬프트 문구를 바꾼 뒤 엉뚱한 답이 오면 `tests/fake-llm.mjs`의 `cannedReply` 정규식을 맞춘다.
