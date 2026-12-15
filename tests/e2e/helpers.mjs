@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base, expect } from '@playwright/test';
-import { cannedReply, sseEvents } from '../fake-llm.mjs';
+import { cannedReply, sseEvents, TINY_PNG_B64 } from '../fake-llm.mjs';
 
 export { expect };
 
@@ -38,6 +38,9 @@ export function systemOf(body) {
   return body?.messages?.find((m) => m.role === 'system')?.content || '';
 }
 
+/** Image-generation request, whatever the platform (OpenAI/xAI path, or Gemini asking for the IMAGE modality). */
+export const isImageReq = (url, body) => /\/images\/generations/.test(url) || !!body?.generationConfig?.responseModalities?.includes('IMAGE');
+
 export const formatOf = (url) => (/:(stream)?generateContent/i.test(url) ? 'gemini' : 'openai');
 export const isStream = (url, body) => body?.stream === true || url.includes(':streamGenerateContent');
 
@@ -52,16 +55,24 @@ function shape(url, text) {
  * or { status, body } to answer with an HTTP error, { sse } for a raw event-stream body,
  * 'abort' to fail the network, or 'hang' to never answer.
  * Streaming requests get the text as SSE (all at once: page.route can't trickle).
+ * Image-generation requests go to `imageReply(body, req)` instead: a base64 string (default: a tiny PNG),
+ * or { status, body } for an HTTP error, 'abort', 'hang'.
  * Returns the array of captured calls ({ url, headers, body }).
  */
-export async function mockLLM(page, reply = (body) => cannedReply(promptOf(body))) {
+export async function mockLLM(page, reply = (body) => cannedReply(promptOf(body)), imageReply = () => TINY_PNG_B64) {
   const calls = [];
   await page.route(LLM_HOSTS, async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     const body = req.postDataJSON();
     calls.push({ url: req.url(), headers: req.headers(), body });
-    const out = await reply(body, req);
+    const image = isImageReq(req.url(), body);
+    let out = await (image ? imageReply : reply)(body, req);
+    if (image && typeof out === 'string' && out !== 'abort' && out !== 'hang') {
+      out = { status: 200, body: formatOf(req.url()) === 'gemini'
+        ? { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: out } }] } }] }
+        : { data: [{ b64_json: out }] } };
+    }
     if (out === 'abort') return route.abort('failed');
     if (out === 'hang') return; // never answer (timeout test)
     if (out?.sse) return route.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: out.sse });

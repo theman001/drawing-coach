@@ -1,8 +1,8 @@
 import { byProject, del, delMany, get, getAll, getMeta, put, resolveConnection } from '../db.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
-import { callLLM } from '../llm.js';
+import { callLLM, generateImage } from '../llm.js';
 import { md } from '../markdown.js';
-import { buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROMPTS, STEPS, stepOf } from '../steps.js';
+import { buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROMPTS, STEPS, stepOf } from '../steps.js';
 import { filePicker, fmtDate, h, section, toast, uid } from '../ui.js';
 import { firstOpenStep } from './projects.js';
 
@@ -52,24 +52,34 @@ export async function projectView([id, stepStr], ctx) {
   /**
    * Save new uploads → ask the AI → store a record. On any failure the uploads are rolled back.
    * existing: already-stored images to send first (e.g. the original for a copy).
+   * draw: 연습 그림. Two calls (reasoning model writes the image brief, image model paints it), one stored image.
+   * statusEl: where the progress / error text goes.
    */
-  async function runAI({ kind, text, files = [], fileKind, existing = [], meta = {} }) {
+  async function runAI({ kind, text, files = [], fileKind, existing = [], meta = {}, draw = false, statusEl = status }) {
     const conn = await resolveConnection(project);
     if (!conn) {
-      status.className = 'status error';
-      status.replaceChildren('먼저 AI 연결을 등록해 주세요 ⚙️ ', h('a', { href: '#/settings' }, '설정으로 가기'));
+      statusEl.className = 'status error';
+      statusEl.replaceChildren('먼저 AI 연결을 등록해 주세요 ⚙️ ', h('a', { href: '#/settings' }, '설정으로 가기'));
+      return false;
+    }
+    if (draw && !conn.imageModel) {
+      statusEl.className = 'status error';
+      statusEl.replaceChildren('이 연결에는 이미지 생성 모델이 없어요 🎨 ', h('a', { href: '#/settings' }, '설정에서 골라 주세요'));
       return false;
     }
     const sendsImages = files.length + existing.length > 0;
+    let painting = false; // draw: false while the brief is written, true while the image is painted
     const buttons = [...view.querySelectorAll('.ai-btn, .record-actions button')];
     buttons.forEach((b) => { b.disabled = true; });
-    status.className = 'status busy';
-    status.removeAttribute('role');
+    statusEl.className = 'status busy';
+    statusEl.removeAttribute('role');
     const t0 = Date.now();
     let writing = false;
     const tick = () => {
       const s = Math.round((Date.now() - t0) / 1000);
-      status.textContent = writing ? `✍️ 코치가 답장을 쓰는 중… ${s}초` : `⏳ 코치가 ${sendsImages ? '그림을 들여다보는' : '생각하는'} 중… ${s}초 (최대 3분)`;
+      statusEl.textContent = draw
+        ? (painting ? `🎨 그림을 그리는 중… ${s}초 (최대 3분)` : `🧠 코치가 그릴 장면을 구상하는 중… ${s}초`)
+        : writing ? `✍️ 코치가 답장을 쓰는 중… ${s}초` : `⏳ 코치가 ${sendsImages ? '그림을 들여다보는' : '생각하는'} 중… ${s}초 (최대 3분)`;
     };
     tick();
     const timer = setInterval(tick, 1000);
@@ -87,27 +97,38 @@ export async function projectView([id, stepStr], ctx) {
       queued = true;
       requestAnimationFrame(() => { queued = false; liveText.replaceChildren(md(latest)); });
     };
-    recordList.prepend(live);
+    if (!draw) recordList.prepend(live);
     let saved = [];
     try {
-      saved = files.length ? await saveImages(files, { projectId: id, step: n, kind: fileKind }) : [];
-      const sent = [...existing, ...saved];
-      const reply = await callLLM(conn, { system: buildSystemPrompt(project, n), text, images: sent.map((i) => i.blob) }, { onDelta });
+      let reply;
+      let sent;
+      if (draw) {
+        reply = await callLLM(conn, { system: buildImageBriefPrompt(project, n), text });
+        painting = true;
+        tick();
+        const blob = await generateImage(conn, { prompt: reply.slice(0, 1500) });
+        saved = await saveImages([new File([blob], 'ai-image', { type: blob.type })], { projectId: id, step: n, kind: 'gen' });
+        sent = saved;
+      } else {
+        saved = files.length ? await saveImages(files, { projectId: id, step: n, kind: fileKind }) : [];
+        sent = [...existing, ...saved];
+        reply = await callLLM(conn, { system: buildSystemPrompt(project, n), text, images: sent.map((i) => i.blob) }, { onDelta });
+      }
       if (kind === 'varyScore') meta.score = parseScore(reply) ?? undefined;
       await put('records', {
         id: uid(), projectId: id, step: n, kind, text: reply, prompt: text, imageIds: sent.map((i) => i.id), meta,
-        model: `${conn.name} · ${conn.model}`, createdAt: Date.now(),
+        model: `${conn.name} · ${conn.model}${draw ? ` / ${conn.imageModel}` : ''}`, createdAt: Date.now(),
       });
       await save();
-      toast('코치의 답장이 도착했어요 ✉️', 'success');
+      toast(draw ? '연습 그림이 도착했어요 🎨' : '코치의 답장이 도착했어요 ✉️', 'success');
       ctx.refresh();
       return true;
     } catch (e) {
-      live.remove(); // a half-written reply is never kept
+      live.remove(); // a half-written reply is never kept (no-op for draw: the card was never shown)
       if (saved.length) await delMany('images', saved.map((i) => i.id));
-      status.className = 'status error';
-      status.setAttribute('role', 'alert');
-      status.textContent = `${e.message}${saved.length ? '\n방금 올린 이미지는 저장하지 않았어요. 다시 시도해 주세요.' : ''}`;
+      statusEl.className = 'status error';
+      statusEl.setAttribute('role', 'alert');
+      statusEl.textContent = `${e.message}${saved.length ? '\n방금 올린 이미지는 저장하지 않았어요. 다시 시도해 주세요.' : ''}`;
       return false;
     } finally {
       clearInterval(timer);
@@ -233,6 +254,8 @@ export async function projectView([id, stepStr], ctx) {
       const latest = ofKind('drillAssign')[0];
       const picker = filePicker({ max: 4, label: '과제 결과를 고르거나 끌어다 놓으세요 (최대 4장)' });
       const memo = memoBox('drill-memo');
+      const focus = h('input', { id: 'drill-focus', maxlength: 100, placeholder: '예: 손 비율, 눈꼬리 각도 (비우면 최근 과제·피드백 기준)' });
+      const drawStatus = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
       return [
         section('① 과제 받기',
           sheetWarning(),
@@ -253,6 +276,18 @@ export async function projectView([id, stepStr], ctx) {
             runAI({ kind: 'drillCheck', text: PROMPTS.drillCheck({ assignment: latest.text, memo: memo.value, count: picker.files.length }), files: picker.files, fileKind: 'drill', meta: { assignmentId: latest.id } });
           })),
           status),
+        section('③ 연습 그림 만들기',
+          sheetWarning(),
+          h('p', { class: 'muted' }, '내 약점을 겨냥해 따라 그릴 재료를, 스타일 시트의 그림체로 한 장 만들어 줘요. 누를 때만 만들고, 이미지 모델 요금이 따로 들 수 있어요.'),
+          field('집중할 약점 (선택)', focus),
+          h('div', { class: 'row' }, aiBtn('🖼 연습 그림 만들기', () => {
+            const f = focus.value.trim();
+            runAI({
+              kind: 'practiceImage', draw: true, statusEl: drawStatus, meta: f ? { focus: f } : {},
+              text: PROMPTS.practiceImage4({ feedback: feedback.map((r) => r.text), assignment: latest?.text, focus: f }),
+            });
+          })),
+          drawStatus),
       ];
     },
 
@@ -267,6 +302,12 @@ export async function projectView([id, stepStr], ctx) {
         h('div', { class: 'row' }, aiBtn('🎭 적용 규칙 받기', () => {
           const s = needSubject();
           if (s) runAI({ kind: 'varyRules', text: PROMPTS.varyRules({ subject: s }), meta: { subject: s } });
+        }),
+        aiBtn('🖼 소재 그림 만들기', () => {
+          const s = needSubject();
+          if (!s) return;
+          const rules = ofKind('varyRules').find((r) => r.meta?.subject === s)?.text;
+          runAI({ kind: 'practiceImage', draw: true, text: PROMPTS.practiceImage5({ subject: s, rules }), meta: { subject: s } });
         })),
         h('h3', {}, '그린 다음엔 채점!'),
         picker.el,
@@ -316,6 +357,7 @@ export async function projectView([id, stepStr], ctx) {
   // ---------- records ----------
   /** Same user prompt + same images → a new record. The system prompt is today's (latest sheets). */
   function retry(r) {
+    if (r.kind === 'practiceImage') return runAI({ kind: r.kind, text: r.prompt, draw: true, meta: { ...r.meta } });
     const imgs = (r.imageIds || []).map((x) => imgById.get(x));
     if (imgs.some((i) => !i)) return toast('이 기록에 썼던 이미지가 지워져서 다시 받을 수 없어요 🧩 위에서 새로 요청해 주세요.', 'warn');
     runAI({ kind: r.kind, text: r.prompt, existing: imgs, meta: { ...r.meta } });
@@ -338,19 +380,24 @@ export async function projectView([id, stepStr], ctx) {
     return h('article', { class: 'record', 'data-kind': r.kind },
       h('header', { class: 'record-head' },
         h('span', { class: 'badge' }, KIND_LABEL[r.kind] || r.kind),
+        r.kind === 'practiceImage' && h('span', { class: 'badge accent' }, 'AI 생성'),
         r.meta?.subject && h('span', { class: 'badge soft' }, r.meta.subject),
+        r.meta?.focus && h('span', { class: 'badge soft' }, r.meta.focus),
         r.kind === 'varyScore' && h('span', { class: `badge ${Number.isFinite(score) ? (score >= 7 ? 'ok' : 'accent') : 'soft'}` }, Number.isFinite(score) ? `${score}/10` : '점수 못 읽음'),
         h('time', { class: 'muted small' }, fmtDate(r.createdAt)),
         r.model && h('span', { class: 'muted small' }, r.model)),
-      imgs.length > 0 && h('div', { class: 'thumbs small' }, imgs.map((img) => thumb(img, img.kind === 'ref' ? '레퍼런스' : '내 그림'))),
-      md(r.text),
+      imgs.length > 0 && h('div', { class: 'thumbs small' }, imgs.map((img) => thumb(img, img.kind === 'ref' ? '레퍼런스' : img.kind === 'gen' ? 'AI가 만든 연습 그림' : '내 그림'))),
+      r.kind === 'practiceImage'
+        ? [h('p', { class: 'muted small' }, 'AI가 만든 그림이에요. 따라 그리는 재료로만 쓰고, 그림체는 레퍼런스와 스타일 시트를 기준으로 봐요.'),
+           h('details', { class: 'brief' }, h('summary', {}, '이미지 지시문 보기'), md(r.text))]
+        : md(r.text),
       h('div', { class: 'row record-actions' },
         r.kind === 'dissect' && h('button', { type: 'button', class: 'btn', onclick: async () => {
           await save({ styleSheet: r.text, done: { ...project.done, 2: true } });
           toast('스타일 시트로 저장했어요! 위 편집창에서 다듬을 수 있어요 📐', 'success');
           ctx.refresh();
         } }, '📐 이 결과를 스타일 시트로 사용'),
-        r.prompt && h('button', { type: 'button', class: 'btn', onclick: () => retry(r) }, '🔁 다시 받기'),
+        r.prompt && h('button', { type: 'button', class: 'btn', onclick: () => retry(r) }, r.kind === 'practiceImage' ? '🔁 다시 만들기' : '🔁 다시 받기'),
         h('button', { type: 'button', class: 'btn danger', onclick: () => removeRecord(r) }, '🗑️ 삭제')));
   };
   const stepRecs = recs.filter((r) => r.step === n);

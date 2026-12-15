@@ -4,16 +4,22 @@
 //   POST /v1beta/models/{model}:generateContent → Gemini shape
 // Streaming requests (OpenAI `stream: true`, Gemini :streamGenerateContent) get SSE, sent in
 // small pieces a few ms apart, each event cut in half mid-bytes so the client has to stitch chunks.
+//   POST /v1/images/generations              → { data: [{ b64_json }] } (OpenAI, xAI)
+//   POST /v1beta/models/{model}:generateContent with generationConfig.responseModalities → inlineData image
 //   GET  /__last                             → last request (method, path, headers, body) for debugging
 // Run alone: node tests/fake-llm.mjs [port]
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
+
+/** A real 1×1 PNG, what the fake image endpoints return (base64). */
+export const TINY_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 /** Pick a canned answer from the prompt so every step gets something plausible. */
 export function cannedReply(prompt) {
   const echo = prompt.match(/ECHO>>([\s\S]*?)<<ECHO/); // tests pick the reply through the memo
   if (echo) return echo[1];
   if (/"안녕"이라고만/.test(prompt)) return '안녕';
+  if (/이미지 지시문을 써 줘/.test(prompt)) return 'A pastel storybook-style hand study, thick outer contour, two-tone cel shading, plain background.';
   if (/분해해 줘/.test(prompt))
     return '| 항목 | 규칙 | 관찰 근거 |\n|---|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 | 머리카락 외곽 |\n| 비율 | 머리:몸 = 1:5 | 전신 컷 |\n| 명암 | 2단 셀 음영 | 얼굴 그림자 |\n| 색 | 채도 낮은 파스텔 | 배경 |\n| 질감·브러시 | 연필 질감 브러시 | 외곽선 끝 |\n| 구도·연출 | 인물은 화면 1/3 지점 | 대부분의 컷 |\n\n## 가장 먼저 익힐 규칙 3개\n1. 외곽선 굵기 차이\n2. 2단 셀 음영\n3. 1:5 비율';
   if (/모작이야/.test(prompt))
@@ -98,6 +104,10 @@ export function startFakeLLM(port = 4174, host = '127.0.0.1') {
       if (body.stream === true) return sse(res, 'openai', cannedReply(text), cors, pace);
       return json(res, 200, { id: 'fake', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: cannedReply(text) }, finish_reason: 'stop' }] }, cors);
     }
+    if (path.endsWith('/images/generations'))
+      return json(res, 200, { created: 1, data: [{ b64_json: TINY_PNG_B64 }] }, cors);
+    if (path.endsWith(':generateContent') && body.generationConfig?.responseModalities?.includes('IMAGE'))
+      return json(res, 200, { candidates: [{ content: { role: 'model', parts: [{ inlineData: { mimeType: 'image/png', data: TINY_PNG_B64 } }] }, finishReason: 'STOP' }] }, cors);
     if (path.endsWith(':streamGenerateContent')) {
       const text = (body.contents?.at(-1)?.parts || []).map((p) => p.text || '').join('');
       return sse(res, 'gemini', cannedReply(text), cors, pace);
