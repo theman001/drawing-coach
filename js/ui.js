@@ -26,6 +26,9 @@ export const uid = () =>
 export const fmtDate = (ts) =>
   new Date(ts).toLocaleString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+/** "12.14 수정"-style short date for cards */
+export const fmtShort = (ts) => { const d = new Date(ts); return `${d.getMonth() + 1}.${d.getDate()}`; };
+
 export function fmtBytes(n) {
   if (!Number.isFinite(n)) return '?';
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];

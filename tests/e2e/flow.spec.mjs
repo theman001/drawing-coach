@@ -109,8 +109,8 @@ test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률',
   // ---- list: progress + reopening lands on the first open step
   await page.goto('/#/projects');
   const card = page.locator('.project-card', { hasText: '파스텔 동화풍' });
-  await expect(card.locator('.progress-text')).toHaveText('6단계 중 3');
-  await expect(card).toContainText('지금: 4. 드릴');
+  await expect(card.locator('.progress-text')).toHaveText('3 / 6 완료');
+  await expect(card.locator('.now')).toHaveText('4단계 드릴');
   await expect(card.locator('.cover img')).toBeVisible();
   await card.locator('h3 a').click();
   await expect(page).toHaveURL(new RegExp(`#/project/${id}/4$`));
@@ -133,12 +133,14 @@ test('프로젝트 이름 변경, 삭제하면 이미지와 기록도 함께 지
   await page.goto('/#/projects');
   const card = page.locator('.project-card', { hasText: '지울 프로젝트' });
   page.once('dialog', (d) => d.accept('새 이름'));
+  await card.locator('.menu summary').click(); // rename / delete live in the card's ⋯ menu
   await card.getByRole('button', { name: '이름 변경' }).click();
   const renamed = page.locator('.project-card', { hasText: '새 이름' });
   await expect(renamed).toBeVisible();
 
   let msg = '';
   page.once('dialog', (d) => { msg = d.message(); d.accept(); });
+  await renamed.locator('.menu summary').click();
   await renamed.getByRole('button', { name: '삭제' }).click();
   await expect(page.locator('.project-card')).toHaveCount(1);
   expect(msg).toContain('이미지 2장');
