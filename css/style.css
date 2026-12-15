@@ -211,6 +211,13 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
 
+/* ---------- data ---------- */
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.stat { padding: 16px 18px; background: var(--bg); border-radius: var(--radius-sm); }
+.stat span { font-size: 0.9rem; font-weight: 700; color: var(--muted); }
+.stat strong { display: block; font-size: 2.4rem; font-weight: 900; line-height: 1.15; }
+.btn:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+
 /* ---------- projects ---------- */
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
 .panel-head h2 { margin: 0; }

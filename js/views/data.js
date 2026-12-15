@@ -30,7 +30,7 @@ export async function dataView(_, ctx) {
 
   // ---------- export ----------
   const includeKeys = h('input', { type: 'checkbox', id: 'backup-include-keys' });
-  const exportBtn = h('button', { type: 'button', class: 'btn primary', id: 'backup-export' }, '⬇️ 백업 파일 내려받기');
+  const exportBtn = h('button', { type: 'button', class: 'btn dark', id: 'backup-export' }, '⬇️ 백업 내보내기');
   exportBtn.addEventListener('click', async () => {
     if (includeKeys.checked && !confirm('API 키가 백업 파일에 평문으로 들어가요. 파일을 안전한 곳에만 보관할 거죠?')) return;
     exportBtn.disabled = true;
@@ -51,7 +51,7 @@ export async function dataView(_, ctx) {
   });
 
   // ---------- import ----------
-  const importInput = h('input', { type: 'file', accept: '.json,application/json', id: 'backup-import' });
+  const importInput = h('input', { type: 'file', accept: '.json,application/json', id: 'backup-import', class: 'visually-hidden' });
   const importStatus = h('p', { class: 'status', role: 'status' });
   importInput.addEventListener('change', async () => {
     const file = importInput.files[0];
@@ -83,23 +83,30 @@ export async function dataView(_, ctx) {
     location.hash = '#/settings';
   });
 
+  const stat = (label, n) => h('div', { class: 'stat' }, h('span', {}, label), h('strong', {}, String(n)));
   return h('div', { class: 'stack' },
     h('h1', {}, '데이터 💾'),
-    section('저장 공간',
-      h('p', { class: 'muted' }, `프로젝트 ${projects.length}개 · 이미지 ${images.length}장 · AI 기록 ${records.length}개 · 연결 ${conns.length}개`),
-      usage,
-      !installed && h('p', { class: 'hint', id: 'install-tip' },
-        '📲 iPad Safari에서 공유 버튼 → "홈 화면에 추가"를 해 두면 앱처럼 열리고, 데이터도 더 잘 지켜져요. 인터넷이 끊겨도 앱 화면은 열려요. 단, 홈 화면 앱은 Safari와 저장 공간이 따로라서 지금 데이터는 백업 → 앱에서 불러오기로 옮겨 주세요.'),
-      h('p', { class: 'hint' }, '모든 데이터는 이 브라우저 안(IndexedDB)에만 있어요. 브라우저 데이터를 지우거나 기기를 바꾸면 사라지니, 백업을 자주 해 주세요.')),
-    section('백업 내보내기',
-      h('p', { class: 'muted' }, '프로젝트, 이미지, AI 기록, 연결을 JSON 파일 하나로 내려받아요. API 키는 기본으로 빼고 저장해요.'),
-      h('label', { class: 'check' }, includeKeys, h('span', {}, 'API 키도 포함하기 (파일 관리 주의!)')),
-      h('div', { class: 'row' }, exportBtn)),
-    section('백업 불러오기',
-      h('p', { class: 'muted' }, '드로잉 코치 백업 파일(.json)을 고르면 내용을 확인한 뒤 지금 데이터를 통째로 바꿔요.'),
-      importInput,
-      importStatus),
-    section('전체 초기화',
-      h('p', { class: 'muted' }, '이 브라우저에 저장된 드로잉 코치 데이터를 모두 지워요. 두 번 확인해요.'),
-      h('div', { class: 'row' }, resetBtn)));
+    h('div', { class: 'stack settings' },
+      h('div', { class: 'settings-side stack' },
+        h('h2', {}, '내 데이터는 내 브라우저에'),
+        h('ul', { class: 'plain-list' },
+          h('li', {}, '모든 기록은 이 브라우저(IndexedDB)에만 있어요. 서버는 없어요.'),
+          h('li', {}, '브라우저 데이터를 지우거나 기기를 바꾸면 사라지니, 백업을 자주 해 주세요.'),
+          h('li', {}, '백업 파일 하나로 내보내고, 다른 기기에서 불러와요.'),
+          h('li', {}, 'API 키는 기본으로 빼고 내보내요. 넣으려면 한 번 더 확인해요.'),
+          h('li', {}, '전체 초기화는 두 번 확인한 뒤에만 실행돼요.')),
+        !installed && h('p', { class: 'hint', id: 'install-tip' },
+          '📲 iPad Safari에서 공유 버튼 → "홈 화면에 추가"를 해 두면 앱처럼 열리고, 데이터도 더 잘 지켜져요. 인터넷이 끊겨도 앱 화면은 열려요. 단, 홈 화면 앱은 Safari와 저장 공간이 따로라서 지금 데이터는 백업 → 앱에서 불러오기로 옮겨 주세요.')),
+      h('div', { class: 'settings-main stack' },
+        section('저장 공간',
+          h('div', { class: 'stats' }, stat('프로젝트', projects.length), stat('이미지', images.length), stat('AI 기록', records.length), stat('연결', conns.length)),
+          usage),
+        section('백업',
+          h('p', { class: 'muted' }, '프로젝트, 이미지, AI 기록, 연결을 JSON 파일 하나로 내려받아요. 불러오면 지금 데이터를 통째로 바꿔요.'),
+          h('label', { class: 'check' }, includeKeys, h('span', {}, 'API 키도 포함하기 (파일 관리 주의!)')),
+          h('div', { class: 'row' },
+            exportBtn,
+            h('label', { class: 'btn' }, importInput, '⬆️ 백업 불러오기'),
+            resetBtn),
+          importStatus))));
 }

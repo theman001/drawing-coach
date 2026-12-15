@@ -19,7 +19,7 @@ test('백업 내보내기 → 전체 초기화 → 불러오기 왕복', async (
 
   // storage panel
   await page.goto('/#/data');
-  await expect(page.locator('main')).toContainText('프로젝트 1개 · 이미지 2장 · AI 기록 1개 · 연결 1개');
+  await expect(page.locator('.stat')).toHaveText(['프로젝트1', '이미지2', 'AI 기록1', '연결1']);
   await expect(page.locator('main')).toContainText('사용 중');
 
   // export without keys (default)
