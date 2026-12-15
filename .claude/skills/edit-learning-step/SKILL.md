@@ -11,7 +11,7 @@ description: 드로잉 코치 6단계(수집·해부·모작·드릴·변주·�
 | 바꾸고 싶은 것 | 위치 |
 |---|---|
 | 모든 단계 공통 코치 원칙 | `COACH_PRINCIPLES` |
-| 단계 제목·이모지·목표·할 일·완료 기준 문구 | `STEPS[n]`의 `title` `emoji` `goal` `todo` `criteria` |
+| 단계 제목·한 줄 설명·목표·할 일·완료 기준 문구 | `STEPS[n]`의 `title` `short` `goal` `todo` `criteria` (권장 수치 막대는 `meter`) |
 | 단계에서 AI가 맡는 역할(시스템 프롬프트에 들어감) | `STEPS[n].role` |
 | 완료 표시 옆 권장 수치 문구 | `STEPS[n].recommend(stats)` (`stats`: `copyCount`, `drillAssignCount`, `drillCheckCount`, `highScores`) |
 | 어떤 기준 시트를 시스템 프롬프트에 넣을지 | `STEPS[n].sheet` (`'styleSheet'` 또는 `'mySheet'`) |
@@ -32,7 +32,7 @@ description: 드로잉 코치 6단계(수집·해부·모작·드릴·변주·�
 9. 시스템 프롬프트 조립은 `buildSystemPrompt(project, n)`. 3~5단계 = 스타일 시트, 6단계 = 내 시트. 바꾸면 단위 테스트 "system prompt carries the right reference sheet"를 갱신한다.
 
 ## 톤
-- UI 문구: 한국어 해요체, 친근하고 유쾌하게, 이모지는 한 문장에 하나 정도.
+- UI 문구: 한국어 해요체, 친근하고 유쾌하게. 이모지는 쓰지 않는다 (아이콘은 `js/icons.js`).
 - 프롬프트: 반말 지시형("~해 줘")으로 짧고 구체적으로. 출력 형식(표 머리, 제목, 마지막 줄)을 명시한다.
 
 ## 확인

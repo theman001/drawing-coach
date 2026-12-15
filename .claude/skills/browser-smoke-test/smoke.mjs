@@ -95,6 +95,7 @@ try {
   });
   await step('프로젝트 생성 + 레퍼런스 4장', async () => {
     await page.goto(`${APP}/#/projects`);
+    await page.getByRole('button', { name: '새 프로젝트' }).first().click(); // 모달
     await page.fill('#new-project-name', '파스텔 동화풍 캐릭터');
     await page.fill('#new-project-goal', '이 그림체로 내 오리지널 캐릭터 일러스트를 완성하기');
     await page.click('#new-project-form button[type=submit]');
@@ -139,7 +140,7 @@ try {
 
   await step('토스트 자동 사라짐', () => page.waitForFunction(() => !document.querySelector('#toasts').children.length, null, { timeout: 10_000 }));
 
-  const screens = { home: '#/', settings: '#/settings', projects: '#/projects', step1: `#/project/${projectId}/1`, step2: `#/project/${projectId}/2`, step4: `#/project/${projectId}/4`, step5: `#/project/${projectId}/5`, data: '#/data' };
+  const screens = { home: '#/', settings: '#/settings', projects: '#/projects', step1: `#/project/${projectId}/1`, step2: `#/project/${projectId}/2`, step3: `#/project/${projectId}/3`, step4: `#/project/${projectId}/4`, step5: `#/project/${projectId}/5`, data: '#/data' };
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const [vpName, vp] of Object.entries(VIEWPORTS)) {

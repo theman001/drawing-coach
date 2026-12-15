@@ -19,7 +19,7 @@ WebKit 스크린샷은 같은 이름의 Chromium 스크린샷과 나란히 비�
 2. 흐름: 첫 접속 → 설정+환영 카드 → OpenAI 형식 연결 등록(가짜 서버) → 연결 테스트 →
    프로젝트 생성 → 레퍼런스 4장 업로드 → 2단계 해부 → 스타일 시트로 사용 → 3단계 모작 피드백 →
    5단계 적용 규칙·채점 → 토스트가 저절로 사라지는지 확인.
-3. 화면 6개(settings, projects, step1, step2, step5, data)를 뷰포트별로 전체 페이지 캡처:
+3. 화면 (home, settings, projects, step1~5, data)를 뷰포트별로 전체 페이지 캡처:
    - `ipad-1024x1366`, `ipad-820x1180`, `mobile-390x844`, `desktop-1440x900` (라이트)
    - `ipad-1024x1366`, `mobile-390x844` (다크)
 4. 각 화면에서 **가로 넘침**(`scrollWidth > innerWidth`)을 검사한다.

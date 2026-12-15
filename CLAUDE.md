@@ -5,7 +5,7 @@ AI 코치와 함께 좋아하는 그림체를 6단계(수집 → 해부 → 모�
 
 ## 기술 제약 (어기지 말 것)
 - **빌드 없음.** 바닐라 JS ES 모듈 + HTML + CSS만. 번들러, 트랜스파일러, 프레임워크 금지.
-- **외부 CDN·폰트·분석 도구·트래커 금지.** 모든 파일은 이 repo 안에서 서빙된다. 시스템 폰트만 쓴다.
+- **외부 CDN·분석 도구·트래커 금지.** 모든 파일은 이 repo 안에서 서빙된다. 글꼴은 `fonts/`에 자체 호스팅한 IBM Plex Sans KR·IBM Plex Mono만 쓴다 (OFL 라이선스 파일 동봉, 서비스 워커 미리 캐시에는 `fonts/fonts.css`만 넣고 woff2는 쓸 때 캐시된다).
 - 서버 코드 없음. Cloudflare Pages / GitHub Pages에 repo 루트를 그대로 올리면 동작해야 한다.
 - 데이터는 전부 **IndexedDB**(`js/db.js`). localStorage에 큰 데이터를 넣지 않는다. 이미지는 Blob으로 저장.
 - `package.json`의 devDependencies는 테스트 도구(Playwright)만. 앱 런타임은 npm 패키지를 쓰지 않는다.
@@ -17,8 +17,11 @@ index.html            앱 셸 (CSP 메타, 내비, 라이트박스 dialog, 토�
 manifest.webmanifest  PWA 매니페스트 (홈 화면에 추가: 이름, standalone, 아이콘)
 sw.js                 서비스 워커: 앱 셸 미리 캐시, 같은 출처 GET만 network-first (다른 출처·POST는 안 건드림)
 icons/                PWA·apple-touch 아이콘 PNG (scripts/make-icons.mjs로 생성해 커밋)
-css/style.css         전체 스타일 (라이트/다크, 터치 44px, 반응형)
+css/tokens.css        디자인 토큰 (색·글꼴·간격·모서리, 라이트 + prefers-color-scheme 다크). 컴포넌트는 이 변수만 쓴다
+css/style.css         전체 스타일 (헤더, 버튼, 카드, 스테퍼, 코치 노트, 모달 …, 터치 44px, 반응형)
+fonts/                IBM Plex 자체 호스팅 (fonts.css + files/*.woff2 + 라이선스, 다시 만드는 법은 fonts/README.md)
 js/app.js             해시 라우터: #/settings #/projects #/project/:id/:step #/data
+js/icons.js           인라인 stroke SVG 아이콘 icon(name) (이모지 대신. createElementNS로 만든다)
 js/ui.js              h() DOM 헬퍼, toast, filePicker(드래그 앤 드롭), uid
 js/db.js              IndexedDB: connections / projects / images / records / meta
 js/llm.js             PROVIDERS(OpenAI·Gemini·xAI, 플랫폼마다 추론/이미지 생성 모델 목록) + callLLM(cfg, {system, text, images}) + generateImage(cfg, {prompt}) + 오류 번역
@@ -27,6 +30,7 @@ js/markdown.js        AI 응답용 안전 마크다운 렌더러 (innerHTML은 �
 js/images.js          JPEG 변환(긴 변 1568px, 품질 0.9, 흰 배경), object URL 캐시, 라이트박스
 js/backup.js          JSON 백업 생성/검증
 js/views/*.js         settings, projects, project(6단계 화면), data
+docs/redesign/       리뉴얼 디자인 시스템 기준 문서·목업·스크린샷 (목업은 참고용: 인라인 스타일·외부 폰트라 그대로 복사 금지)
 scripts/serve.mjs     개발·테스트용 정적 서버 (node만 있으면 됨)
 scripts/make-icons.mjs 개발용: Playwright Chromium canvas로 아이콘 PNG를 그린다 (도형만, 이모지 금지)
 tests/unit/           Node 내장 테스트 (마크다운, 점수 파서, 백업 검증, 시스템 프롬프트)
@@ -87,3 +91,15 @@ npm start                       # http://127.0.0.1:4173 로 앱 실행
 - Conventional Commits: `feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`, `style:`. 제목은 영어 또는 한국어, 50자 안팎.
 - 본문은 한국어 허용. "무엇을"보다 "왜"를 쓴다.
 - 커밋 전에 `npm test`가 통과해야 한다.
+
+## 디자인 시스템 (리뉴얼 "블루 펜슬 작업대")
+- 기준 문서: `docs/redesign/DESIGN_SPEC.md`, 시각 기준: `docs/redesign/screenshots/`, 값: `css/tokens.css`. 목업은 기능을 하나하나 대조해 만든 것이 아니라 테마·UI/UX 기준이다 (실제 기능이 우선).
+- UI를 만들거나 고칠 때는 `drawing-coach-ui` 스킬을 먼저 읽는다.
+- 색·크기·간격·모서리는 **토큰 변수만** 쓴다. HEX 값을 컴포넌트에 직접 쓰지 않는다 (이미지 위 반투명 검정 제외).
+- 포인트 색은 파랑(`--c-accent`) 하나. 형광펜 노랑(`--c-marker`)은 "다음에 고칠 것"과 "다음에 의식할 규칙"에만 쓴다.
+- 이모지를 아이콘이나 문구 장식으로 쓰지 않는다. `js/icons.js`의 인라인 stroke SVG만 쓴다 (`\p{Extended_Pictographic}`로 `js/`를 검사).
+- 화면당 파란 주 버튼은 하나가 원칙. 터치 대상 최소 44px, 주 버튼 48px.
+- 단계 화면은 "작업 영역 | 코치 노트" 2단 + `flex-wrap`. sticky와 `100vh` 금지.
+- 한국어 줄바꿈은 `word-break: keep-all`.
+- UI 변경 후에는 1280 / 820 / 390 폭 스크린샷(라이트·다크)으로 확인한다 (`npm run smoke`).
+- 새 데이터 필드 없이 화면에서 계산하는 것: "다음에 고칠 것"은 코치 답장의 `다음에 고칠 것: …` 줄을 정규식으로 읽는다(`nextFix`), `#N` 번호는 만든 순서. 저장 필드는 `meta.lastBackupAt`(백업 경고용) 하나만 늘었다.
