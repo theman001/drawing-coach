@@ -1,9 +1,8 @@
-// Fake LLM server speaking OpenAI, Anthropic and Gemini wire formats, with real CORS
-// (so the browser's preflight for x-api-key / Authorization is exercised for real).
-//   POST /v1/chat/completions                → OpenAI / DeepSeek / Ollama shape
-//   POST /v1/messages                        → Anthropic shape
+// Fake LLM server speaking the OpenAI and Gemini wire formats, with real CORS
+// (so the browser's preflight for Authorization / x-goog-api-key is exercised for real).
+//   POST /v1/chat/completions                → OpenAI-compatible shape (OpenAI, xAI)
 //   POST /v1beta/models/{model}:generateContent → Gemini shape
-// Streaming requests (OpenAI/Anthropic `stream: true`, Gemini :streamGenerateContent) get SSE, sent in
+// Streaming requests (OpenAI `stream: true`, Gemini :streamGenerateContent) get SSE, sent in
 // small pieces a few ms apart, each event cut in half mid-bytes so the client has to stitch chunks.
 //   GET  /__last                             → last request (method, path, headers, body) for debugging
 // Run alone: node tests/fake-llm.mjs [port]
@@ -28,23 +27,12 @@ export function cannedReply(prompt) {
   return '좋아요! 다음 단계로 가 볼까요?';
 }
 
-/** The SSE events each platform streams for `text` (format: 'openai' | 'anthropic' | 'gemini'). */
+/** The SSE events each platform streams for `text` (format: 'openai' | 'gemini'). */
 export function sseEvents(format, text, size = 8) {
   const chars = [...text];
   const pieces = [];
   for (let i = 0; i < chars.length; i += size) pieces.push(chars.slice(i, i + size).join(''));
-  const ev = (data, event) => `${event ? `event: ${event}\n` : ''}data: ${JSON.stringify(data)}\n\n`;
-  if (format === 'anthropic') {
-    return [
-      ev({ type: 'message_start', message: { id: 'fake', type: 'message', role: 'assistant', content: [] } }, 'message_start'),
-      ev({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, 'content_block_start'),
-      ev({ type: 'ping' }, 'ping'),
-      ...pieces.map((t) => ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } }, 'content_block_delta')),
-      ev({ type: 'content_block_stop', index: 0 }, 'content_block_stop'),
-      ev({ type: 'message_delta', delta: { stop_reason: 'end_turn' } }, 'message_delta'),
-      ev({ type: 'message_stop' }, 'message_stop'),
-    ];
-  }
+  const ev = (data) => `data: ${JSON.stringify(data)}\n\n`;
   if (format === 'gemini') {
     return [
       ev({ candidates: [{ content: { role: 'model', parts: [{ text: '(생각 요약: 비밀)', thought: true }] } }] }), // must not show
@@ -109,12 +97,6 @@ export function startFakeLLM(port = 4174, host = '127.0.0.1') {
       const text = typeof user === 'string' ? user : (user || []).map((p) => p.text || '').join('');
       if (body.stream === true) return sse(res, 'openai', cannedReply(text), cors, pace);
       return json(res, 200, { id: 'fake', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: cannedReply(text) }, finish_reason: 'stop' }] }, cors);
-    }
-    if (path.endsWith('/messages')) {
-      const user = body.messages?.at(-1)?.content;
-      const text = typeof user === 'string' ? user : (user || []).map((p) => p.text || '').join('');
-      if (body.stream === true) return sse(res, 'anthropic', cannedReply(text), cors, pace);
-      return json(res, 200, { id: 'fake', type: 'message', role: 'assistant', content: [{ type: 'text', text: cannedReply(text) }], stop_reason: 'end_turn' }, cors);
     }
     if (path.endsWith(':streamGenerateContent')) {
       const text = (body.contents?.at(-1)?.parts || []).map((p) => p.text || '').join('');

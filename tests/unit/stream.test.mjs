@@ -39,7 +39,7 @@ test('parseSSE: CRLF, lone CR, and a CR cut from its LF across chunks', () => {
 });
 
 test('parseSSE: same events whatever the chunk boundaries', () => {
-  const stream = sseEvents('anthropic', '안녕하세요, 코치예요! **굵게**\n| 표 |').join('').replace(/\n/g, '\r\n');
+  const stream = sseEvents('openai', '안녕하세요, 코치예요! **굵게**\n| 표 |').join('').replace(/\n/g, '\r\n');
   const whole = feed([stream]).events;
   assert.ok(whole.length > 5);
   for (const size of [1, 2, 3, 7, 50]) {
@@ -78,11 +78,10 @@ function stubFetch(bytes, { size = 3, gap = 0, type = 'text/event-stream', statu
 const TEXT = '좋아요! 🎨 외곽선은 **1.5배**로.\n\n| 항목 | 규칙 |\n|---|---|\n| 선 | 굵게 |';
 const CFG = {
   openai: { provider: 'openai', model: 'm', apiKey: 'sk-SECRET-123456' },
-  anthropic: { provider: 'anthropic', model: 'm', apiKey: 'sk-SECRET-123456' },
   gemini: { provider: 'gemini', model: 'm', apiKey: 'sk-SECRET-123456' },
 };
 
-for (const format of ['openai', 'anthropic', 'gemini']) {
+for (const format of ['openai', 'gemini']) {
   test(`callLLM streams ${format}: 3-byte chunks (split UTF-8), growing deltas, final text`, async () => {
     const seen = stubFetch(Buffer.from(sseEvents(format, TEXT).join('')));
     const deltas = [];
@@ -109,16 +108,17 @@ test('callLLM: no onDelta → no stream flag, plain generateContent URL', async 
 });
 
 test('callLLM: error inside the stream → Korean message, key redacted, partial text dropped', async () => {
-  const events = sseEvents('anthropic', TEXT).slice(0, 5);
-  events.push(`event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded for sk-SECRET-123456' } })}\n\n`);
+  // the kind named in error.type instead of a numeric code
+  const events = sseEvents('openai', TEXT).slice(0, 5);
+  events.push(`data: ${JSON.stringify({ error: { type: 'overloaded_error', message: 'Overloaded for sk-SECRET-123456' } })}\n\n`);
   stubFetch(Buffer.from(events.join('')));
-  await assert.rejects(callLLM(CFG.anthropic, { text: 'hi' }, { onDelta: () => {} }), (e) => {
+  await assert.rejects(callLLM(CFG.openai, { text: 'hi' }, { onDelta: () => {} }), (e) => {
     assert.equal(e.code, 'server');
     assert.match(e.message, /AI 서버가 잠깐 아픈가 봐요/);
     assert.ok(!e.message.includes('SECRET'));
     return true;
   });
-  // OpenAI-compatible servers put { error } in a data line
+  // numeric code
   stubFetch(Buffer.from('data: {"error":{"message":"Rate limit","code":429}}\n\n'));
   await assert.rejects(callLLM(CFG.openai, { text: 'hi' }, { onDelta: () => {} }), { code: 'rate_limit' });
 });

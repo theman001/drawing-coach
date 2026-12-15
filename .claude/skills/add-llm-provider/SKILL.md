@@ -18,15 +18,16 @@ description: 드로잉 코치에 새 AI 플랫폼(LLM 제공자)을 추가하거
 ```js
 myprov: {
   label: '표시 이름',            // 설정 화면 select에 보임
-  format: 'openai',             // 'openai' | 'anthropic' | 'gemini' | 새 포맷 키
+  format: 'openai',             // 'openai' | 'gemini' | 새 포맷 키
   base: 'https://api.example.com/v1',   // 기본 Base URL (끝 슬래시 없이)
-  needsKey: true,               // false면 키 입력이 (선택)이 된다 (로컬 LLM처럼)
-  vision: true,                 // true | false | ['이미지 되는-모델-id', ...]
-  models: ['model-a', 'model-b'],   // datalist 추천. 첫 번째가 기본값
+  models: ['model-a', 'model-b'],        // 추론 모델 select 목록. 첫 번째가 기본값. 이미지 입력이 되는 모델만
+  imageModels: ['image-a', 'image-b'],   // 이미지 생성 모델 select 목록. 첫 번째가 기본값
 },
 ```
-- `vision`이 `false`거나 배열에 없는 모델이면, 이미지 요청 전에 확인창으로 경고한다 (`supportsVision`).
-- 백업 불러오기는 `PROVIDERS`에 없는 플랫폼을 거절하므로 키 이름(`myprov`)은 나중에 바꾸지 않는다.
+- 이 앱은 그림을 보내 피드백을 받으므로 `models`에는 **이미지 입력을 지원하는 모델만** 넣는다 (이미지 못 읽는 모델 경고 기능은 없다).
+- 모든 플랫폼은 API 키가 필수다.
+- 백업 불러오기는 `PROVIDERS`에 없는 플랫폼의 연결을 빼고 불러오므로 키 이름(`myprov`)은 나중에 바꾸지 않는다.
+- 플랫폼을 없앨 때: 저장된 그 플랫폼 연결은 설정 화면에 "이제 지원하지 않는 플랫폼"으로 남고 삭제만 된다.
 
 ## 2. (새 포맷일 때만) `BUILD`와 `PARSE` 추가
 - `BUILD[format]({ base, cfg, system, text, imgs })` → `{ url, headers, body }`
@@ -47,13 +48,14 @@ myprov: {
   `tests/unit/stream.test.mjs`의 플랫폼 반복문과 `tests/e2e/stream.spec.mjs`의 "플랫폼별 스트리밍 요청 형식"에 한 줄씩 추가한다.
 
 ## 3. 설정 화면 안내 (선택)
-- 플랫폼 특유의 주의사항이 있으면 `js/views/settings.js`에 `localHint`/`deepseekHint`처럼 힌트 문단을 추가하고 `applyProvider`에서 보이게 한다.
-- README의 "플랫폼별 키 발급처" 표에 한 줄 추가.
+- 플랫폼 특유의 주의사항이 있으면 `js/views/settings.js`에 `h('p', { class: 'hint' }, …)` 힌트 문단을 추가하고 `applyProvider`에서 그 플랫폼일 때만 보이게 한다.
+- README의 "플랫폼별 키 발급처" 표에 한 줄 추가 (추론 모델·이미지 생성 모델 칸 모두).
 
 ## 4. 테스트
 1. `tests/fake-llm.mjs`: 새 포맷이면 경로 분기를 추가해 그 플랫폼 응답 모양을 흉내 낸다 (`cannedReply(prompt)` 재사용).
 2. `tests/e2e/helpers.mjs`: `LLM_HOSTS` 정규식에 새 호스트 추가, 새 포맷이면 `shape()`/`promptOf()`/`systemOf()`에 분기 추가.
 3. `tests/e2e/providers.spec.mjs`의 `CASES`에 한 줄 추가: 기대 URL, 인증 헤더 검사, 포맷.
+   `tests/e2e/settings.spec.mjs`의 플랫폼 select 목록 기대값도 고친다.
 4. 새 포맷이면 "이미지 필드 형식" 테스트에 그 플랫폼을 넣어 이미지 필드 모양을 검증한다.
 5. `tests/e2e/fake-server.spec.mjs`에 `[provider, baseUrl]`을 추가해 실제 CORS 왕복을 확인한다.
 6. 실행:

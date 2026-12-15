@@ -50,8 +50,12 @@ test('system prompt carries the right reference sheet per step', () => {
 
 test('parseBackup validates and whitelists', () => {
   const ok = parseBackup(JSON.stringify({
-    app: 'drawing-coach', version: 1, connections: [{ id: 'c1', provider: 'openai', name: 'n', model: 'm', apiKey: '', baseUrl: 'https://x', evil: 1 }],
-    projects: [{ id: 'p1', name: 'P', done: { 1: true, 2: 'yes' }, __proto__x: 1 }],
+    app: 'drawing-coach', version: 1, connections: [
+      { id: 'c1', provider: 'openai', name: 'n', model: 'm', imageModel: 'im', apiKey: '', baseUrl: 'https://x', evil: 1 },
+      // platforms this app doesn't have → left out
+      { id: 'c2', provider: 'anthropic' }, { id: 'c3', provider: 'toString' }, { id: 'c4', provider: ['openai'] },
+    ],
+    projects: [{ id: 'p1', name: 'P', done: { 1: true, 2: 'yes' }, __proto__x: 1, connectionId: 'c1' }, { id: 'p2', connectionId: 'c2' }],
     images: [{ id: 'i1', projectId: 'p1', step: 1, kind: 'ref', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }],
     records: [
       { id: 'r1', projectId: 'p1', step: 5, kind: 'varyScore', text: 't', prompt: 'P'.repeat(300_000), imageIds: ['i1', 5], meta: { score: 8, x: 'drop' } },
@@ -60,6 +64,12 @@ test('parseBackup validates and whitelists', () => {
     meta: [{ key: 'defaultConnectionId', value: 'c1' }, { key: 'other', value: 'x' }],
   }));
   assert.equal(ok.connections[0].evil, undefined);
+  assert.equal(ok.connections[0].imageModel, 'im');
+  assert.deepEqual(ok.connections.map((c) => c.id), ['c1']);
+  assert.equal(ok.dropped, 3);
+  assert.deepEqual(ok.projects.map((p) => p.connectionId), ['c1', null]); // pointed at a left-out connection
+  const gone = parseBackup(JSON.stringify({ app: 'drawing-coach', version: 1, connections: [{ id: 'c2', provider: 'anthropic' }], projects: [], images: [], records: [], meta: [{ key: 'defaultConnectionId', value: 'c2' }] }));
+  assert.deepEqual(gone.meta, []);
   assert.deepEqual(ok.projects[0].done, { 1: true, 2: false, 3: false, 4: false, 5: false, 6: false });
   assert.equal(ok.images[0].blob.type, 'image/png');
   assert.deepEqual(ok.records[0].imageIds, ['i1']);
@@ -71,7 +81,6 @@ test('parseBackup validates and whitelists', () => {
   const bad = (patch) => () => parseBackup(JSON.stringify({ app: 'drawing-coach', version: 1, connections: [], projects: [{ id: 'p1' }], images: [], records: [], ...patch }));
   assert.throws(bad({ images: [{ id: 'i1', projectId: 'p1', step: 1, dataUrl: 'https://evil/x.png' }] }), /data:image/);
   assert.throws(bad({ images: [{ id: 'i1', projectId: 'nope', step: 1, dataUrl: 'data:image/png;base64,AA==' }] }), /없는 프로젝트/);
-  assert.throws(bad({ connections: [{ id: 'c', provider: 'evil' }] }), /플랫폼/);
   assert.throws(bad({ projects: [{ id: '../x' }] }), /id/);
   assert.throws(() => parseBackup('{'), /JSON/);
 });

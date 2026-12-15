@@ -1,7 +1,7 @@
 // IndexedDB data layer. Everything the app keeps lives here (images as Blobs).
 //
 // stores:
-//   connections { id, provider, name, model, apiKey, baseUrl, createdAt, updatedAt }
+//   connections { id, provider, name, model, imageModel, apiKey, baseUrl, createdAt, updatedAt }
 //   projects    { id, name, goal, styleDesc, connectionId, styleSheet, mySheet, done: {1..6: bool}, createdAt, updatedAt }
 //   images      { id, projectId, step, kind, blob, width, height, createdAt }      index: projectId
 //   records     { id, projectId, step, kind, text, imageIds, meta, model, createdAt } index: projectId

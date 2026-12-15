@@ -23,7 +23,7 @@ export const test = base.extend({
 });
 
 export const KEY = 'sk-test-SECRET-1234567890';
-const LLM_HOSTS = /api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.deepseek\.com|localhost:11434/;
+const LLM_HOSTS = /api\.openai\.com|generativelanguage\.googleapis\.com|api\.x\.ai/;
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*, authorization', 'Access-Control-Allow-Methods': 'POST' };
 
 /** Text of the user turn, whatever the wire format. */
@@ -35,17 +35,15 @@ export function promptOf(body) {
 /** System prompt, whatever the wire format. */
 export function systemOf(body) {
   if (body?.system_instruction) return body.system_instruction.parts[0].text;
-  if (typeof body?.system === 'string') return body.system;
   return body?.messages?.find((m) => m.role === 'system')?.content || '';
 }
 
-export const formatOf = (url) => (/:(stream)?generateContent/i.test(url) ? 'gemini' : new URL(url).pathname.endsWith('/messages') ? 'anthropic' : 'openai');
+export const formatOf = (url) => (/:(stream)?generateContent/i.test(url) ? 'gemini' : 'openai');
 export const isStream = (url, body) => body?.stream === true || url.includes(':streamGenerateContent');
 
 function shape(url, text) {
   const format = formatOf(url);
   if (format === 'gemini') return { candidates: [{ content: { role: 'model', parts: [{ text }] } }] };
-  if (format === 'anthropic') return { content: [{ type: 'text', text }] };
   return { choices: [{ message: { role: 'assistant', content: text } }] };
 }
 
@@ -76,12 +74,13 @@ export async function mockLLM(page, reply = (body) => cannedReply(promptOf(body)
   return calls;
 }
 
-export async function addConnection(page, { provider = 'openai', name, model, apiKey = KEY, baseUrl } = {}) {
+export async function addConnection(page, { provider = 'openai', name, model, imageModel, apiKey = KEY, baseUrl } = {}) {
   await page.goto('/#/settings');
   const before = await page.locator('.conn').count();
   await page.selectOption('#conn-provider', provider);
   if (name) await page.fill('#conn-name', name);
-  if (model) await page.fill('#conn-model', model);
+  if (model) await page.selectOption('#conn-model', model);
+  if (imageModel) await page.selectOption('#conn-image-model', imageModel);
   await page.fill('#conn-key', apiKey);
   if (baseUrl) await page.fill('#conn-base', baseUrl);
   await page.click('#conn-form button[type=submit]');

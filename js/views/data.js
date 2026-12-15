@@ -58,8 +58,8 @@ export async function dataView(_, ctx) {
     if (!file) return;
     try {
       const data = parseBackup(await file.text());
-      const missingKeys = data.connections.some((c) => !c.apiKey && c.provider !== 'local');
-      if (!confirm(`백업 내용: 프로젝트 ${data.projects.length}개, 이미지 ${data.images.length}장, AI 기록 ${data.records.length}개, 연결 ${data.connections.length}개\n\n지금 이 브라우저의 데이터를 모두 지우고 백업으로 바꿀까요?`)) {
+      const missingKeys = data.connections.some((c) => !c.apiKey);
+      if (!confirm(`백업 내용: 프로젝트 ${data.projects.length}개, 이미지 ${data.images.length}장, AI 기록 ${data.records.length}개, 연결 ${data.connections.length}개${data.dropped ? `\n(이제 지원하지 않는 플랫폼의 연결 ${data.dropped}개는 빼고 불러와요)` : ''}\n\n지금 이 브라우저의 데이터를 모두 지우고 백업으로 바꿀까요?`)) {
         importInput.value = '';
         return;
       }

@@ -1,6 +1,6 @@
 import { byProject, del, delMany, get, getAll, getMeta, put, resolveConnection } from '../db.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
-import { callLLM, supportsVision } from '../llm.js';
+import { callLLM } from '../llm.js';
 import { md } from '../markdown.js';
 import { buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROMPTS, STEPS, stepOf } from '../steps.js';
 import { filePicker, fmtDate, h, section, toast, uid } from '../ui.js';
@@ -61,10 +61,6 @@ export async function projectView([id, stepStr], ctx) {
       return false;
     }
     const sendsImages = files.length + existing.length > 0;
-    if (sendsImages && !supportsVision(conn) &&
-        !confirm(`"${conn.name}" (${conn.model}) 모델은 이미지를 못 읽을 수도 있어요 🙈\n그래도 보내 볼까요? 실패하면 이미지를 지원하는 모델로 바꿔 주세요.`)) {
-      return false;
-    }
     const buttons = [...view.querySelectorAll('.ai-btn, .record-actions button')];
     buttons.forEach((b) => { b.disabled = true; });
     status.className = 'status busy';

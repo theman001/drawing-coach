@@ -82,10 +82,10 @@ try {
     await mkdir(OUT, { recursive: true });
     await shot('desktop-1440x900-welcome.png');
   });
-  await step('로컬 LLM 연결 등록 + 연결 테스트 (가짜 서버, 실제 CORS)', async () => {
-    await page.selectOption('#conn-provider', 'local');
-    await page.fill('#conn-name', '로컬 코치');
-    await page.fill('#conn-model', 'gemma3');
+  await step('OpenAI 형식 연결 등록 + 연결 테스트 (가짜 서버, 실제 CORS)', async () => {
+    await page.selectOption('#conn-provider', 'openai');
+    await page.fill('#conn-name', '내 코치');
+    await page.fill('#conn-key', 'fake-key-12345');
     await page.fill('#conn-base', FAKE);
     await page.click('#conn-form button[type=submit]');
     await page.getByRole('button', { name: '연결 테스트' }).click();

@@ -14,7 +14,7 @@ const imageKinds = (page) => page.evaluate(() => new Promise((ok) => {
 test('플랫폼별 스트리밍 요청 형식: URL·stream 플래그, 조각 이어 붙이기, Gemini 생각 파트 제외', async ({ page }) => {
   const calls = await mockLLM(page);
   await page.goto('/#/settings');
-  const providers = ['openai', 'anthropic', 'gemini', 'deepseek', 'local'];
+  const providers = ['openai', 'gemini', 'xai'];
   const out = await page.evaluate(async ({ key, providers }) => {
     const { callLLM } = await import('/js/llm.js');
     const res = [];
@@ -27,10 +27,8 @@ test('플랫폼별 스트리밍 요청 형식: URL·stream 플래그, 조각 이
 
   expect(calls.map((c) => c.url)).toEqual([
     'https://api.openai.com/v1/chat/completions',
-    'https://api.anthropic.com/v1/messages',
     'https://generativelanguage.googleapis.com/v1beta/models/test-model:streamGenerateContent?alt=sse',
-    'https://api.deepseek.com/chat/completions',
-    'http://localhost:11434/v1/chat/completions',
+    'https://api.x.ai/v1/chat/completions',
   ]);
   calls.forEach((c, i) => {
     expect(c.body.stream).toBe(providers[i] === 'gemini' ? undefined : true);
@@ -44,14 +42,14 @@ test('플랫폼별 스트리밍 요청 형식: URL·stream 플래그, 조각 이
   }
 });
 
-test('가짜 서버 실제 스트리밍 왕복 (CORS + 시간차 조각): OpenAI·Anthropic·Gemini·로컬', async ({ page }) => {
+test('가짜 서버 실제 스트리밍 왕복 (CORS + 시간차 조각): OpenAI·Gemini 형식', async ({ page }) => {
   await page.goto('/#/settings');
   const out = await page.evaluate(async (fake) => {
     const { callLLM } = await import('/js/llm.js');
     const res = {};
-    for (const [provider, baseUrl] of [['openai', `${fake}/v1`], ['anthropic', fake], ['gemini', `${fake}/v1beta`], ['local', `${fake}/v1`]]) {
+    for (const [provider, baseUrl] of [['openai', `${fake}/v1`], ['gemini', `${fake}/v1beta`]]) {
       let n = 0;
-      const text = await callLLM({ provider, model: 'm', apiKey: provider === 'local' ? '' : 'fake-key-12345', baseUrl }, { text: '분해해 줘' }, { onDelta: () => n++ });
+      const text = await callLLM({ provider, model: 'm', apiKey: 'fake-key-12345', baseUrl }, { text: '분해해 줘' }, { onDelta: () => n++ });
       res[provider] = { text, n };
     }
     return res;
@@ -62,9 +60,9 @@ test('가짜 서버 실제 스트리밍 왕복 (CORS + 시간차 조각): OpenAI
   }
 });
 
-test('로컬 LLM(가짜 서버): 답장이 끝나기 전에 부분 텍스트가 임시 카드에 보이고, 끝나면 기록으로 바뀐다', async ({ page }) => {
+test('가짜 서버: 답장이 끝나기 전에 부분 텍스트가 임시 카드에 보이고, 끝나면 기록으로 바뀐다', async ({ page }) => {
   // /slow/: ~4s of streaming, so even a loaded WebKit worker gets to look at the page mid-reply
-  await addConnection(page, { provider: 'local', baseUrl: `${FAKE}/slow/v1`, apiKey: '' });
+  await addConnection(page, { baseUrl: `${FAKE}/slow/v1` });
   const id = await createProject(page, '스트리밍');
   await uploadRefs(page, id, 1);
   await page.goto(`/#/project/${id}/2`);
@@ -101,7 +99,7 @@ test('스트리밍 중 부분 응답 속 HTML·스크립트도 실행되지 않�
   page.on('pageerror', (e) => errors.push(e.message));
   // /slow/: a fast fake stream can finish before the live card's first animation frame (WebKit), and
   // then there is no mid-reply state to inspect
-  await addConnection(page, { provider: 'local', baseUrl: `${FAKE}/slow/v1`, apiKey: '' });
+  await addConnection(page, { baseUrl: `${FAKE}/slow/v1` });
   const id = await createProject(page, '스트리밍 XSS');
   await uploadRefs(page, id, 1);
   await page.goto(`/#/project/${id}/3`);
@@ -126,11 +124,11 @@ test('스트리밍 중 부분 응답 속 HTML·스크립트도 실행되지 않�
 test('스트리밍 도중 오류 이벤트: 임시 카드 제거, 업로드 롤백, 부분 응답 저장 안 함, 키 가림', async ({ page }) => {
   const calls = await mockLLM(page, () => ({
     sse: [
-      ...sseEvents('anthropic', '중간까지 쓰다가 멈춘 답장이에요. 이건 저장되면 안 돼요').slice(0, 5),
-      `event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: `Overloaded (${KEY})` } })}\n\n`,
+      ...sseEvents('openai', '중간까지 쓰다가 멈춘 답장이에요. 이건 저장되면 안 돼요').slice(0, 5),
+      `data: ${JSON.stringify({ error: { code: 503, message: `Overloaded (${KEY})` } })}\n\n`,
     ].join(''),
   }));
-  await addConnection(page, { provider: 'anthropic' });
+  await addConnection(page);
   const id = await createProject(page, '스트리밍 오류');
   await uploadRefs(page, id, 1);
   await page.goto(`/#/project/${id}/3`);

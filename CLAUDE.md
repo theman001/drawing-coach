@@ -21,7 +21,7 @@ css/style.css         전체 스타일 (라이트/다크, 터치 44px, 반응형
 js/app.js             해시 라우터: #/settings #/projects #/project/:id/:step #/data
 js/ui.js              h() DOM 헬퍼, toast, filePicker(드래그 앤 드롭), uid
 js/db.js              IndexedDB: connections / projects / images / records / meta
-js/llm.js             PROVIDERS + callLLM(cfg, {system, text, images}) + 오류 번역
+js/llm.js             PROVIDERS(OpenAI·Gemini·xAI, 플랫폼마다 추론/이미지 생성 모델 목록) + callLLM(cfg, {system, text, images}) + 오류 번역
 js/steps.js           ★ 6단계 정의, 코치 원칙, 시스템/사용자 프롬프트, 점수 파서 (한 파일에 모음)
 js/markdown.js        AI 응답용 안전 마크다운 렌더러 (innerHTML은 여기서만)
 js/images.js          JPEG 변환(긴 변 1568px, 품질 0.9, 흰 배경), object URL 캐시, 라이트박스
@@ -31,7 +31,7 @@ scripts/serve.mjs     개발·테스트용 정적 서버 (node만 있으면 됨)
 scripts/make-icons.mjs 개발용: Playwright Chromium canvas로 아이콘 PNG를 그린다 (도형만, 이모지 금지)
 tests/unit/           Node 내장 테스트 (마크다운, 점수 파서, 백업 검증, 시스템 프롬프트)
 tests/e2e/            Playwright 스펙 (Chromium 데스크톱 + WebKit iPad)
-tests/fake-llm.mjs    OpenAI/Anthropic/Gemini 형식을 흉내 내는 가짜 LLM 서버 (CORS 포함)
+tests/fake-llm.mjs    OpenAI(xAI 포함)/Gemini 형식을 흉내 내는 가짜 LLM 서버 (CORS 포함)
 _headers              Cloudflare Pages 보안 헤더 (frame-ancestors 등 메타로 못 거는 것)
 ```
 
@@ -53,7 +53,7 @@ _headers              Cloudflare Pages 보안 헤더 (frame-ancestors 등 메타
 - `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write`는 `js/markdown.js`의 `md()` 한 곳 외에는 쓰지 않는다.
 - CSP(`index.html` 메타): `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:;
   connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; form-action 'none'`. `unsafe-inline`/`unsafe-eval` 추가 금지.
-  `connect-src`의 `http:`는 로컬 LLM(Ollama, LAN 주소)용이다.
+  `connect-src`의 `http:`는 테스트용 가짜 LLM 서버(`http://127.0.0.1:4174`, 앱과 포트가 달라 `'self'`가 못 덮는다)와 http Base URL용이다.
 - `<meta name="referrer" content="no-referrer">` + 모든 fetch에 `referrerPolicy: 'no-referrer'`, `credentials: 'omit'`.
 - **API 키를 `console.*`, 에러 메시지, 토스트, 백업(기본값)에 남기지 않는다.** 서버가 돌려준 오류 문구에서도 키는 `***`로 가린다(`redact`).
 - 키는 IndexedDB에 평문 저장된다는 사실을 설정 화면에서 알린다 (공용 PC 금지, 사용량 한도 건 전용 키 권장).

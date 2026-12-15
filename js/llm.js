@@ -1,34 +1,34 @@
 // One adapter for every platform: callLLM(cfg, { system, text, images }, { onDelta }).
-// cfg = { provider, model, apiKey, baseUrl }. images = Blob[] (JPEG from images.js).
+// cfg = { provider, model, imageModel, apiKey, baseUrl }. images = Blob[] (JPEG from images.js).
 // onDelta(textSoFar) turns on streaming (SSE). Formats checked against the official docs on 2026-12-15:
 //   OpenAI-compatible  body stream:true → data: chat.completion.chunk (choices[0].delta.content) … data: [DONE]
-//   Anthropic          body stream:true → event: content_block_delta (delta.type text_delta) / event: error
 //   Gemini             :streamGenerateContent?alt=sse → each data: is a GenerateContentResponse chunk
 // Model IDs checked against each platform's official model docs on 2026-12-15.
+// models = reasoning models the coach talks to (all take image input), imageModels = image generation
+// models. The first of each list is the default.
 
 export const PROVIDERS = {
   openai: {
-    label: 'OpenAI (GPT)', format: 'openai', base: 'https://api.openai.com/v1', needsKey: true, vision: true,
+    label: 'OpenAI (GPT)', format: 'openai', base: 'https://api.openai.com/v1',
     models: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.6-luna'],
-  },
-  anthropic: {
-    label: 'Anthropic (Claude)', format: 'anthropic', base: 'https://api.anthropic.com', needsKey: true, vision: true,
-    models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
+    imageModels: ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare'],
   },
   gemini: {
-    label: 'Google (Gemini)', format: 'gemini', base: 'https://generativelanguage.googleapis.com/v1beta', needsKey: true, vision: true,
+    label: 'Google (Gemini)', format: 'gemini', base: 'https://generativelanguage.googleapis.com/v1beta',
     models: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash'],
+    imageModels: ['gemini-nano-banana-3', 'gemini-3-pro-image', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image'],
   },
-  deepseek: {
-    // vision: only the listed models take images; others get a warning before an image request
-    label: 'DeepSeek', format: 'openai', base: 'https://api.deepseek.com', needsKey: true, vision: ['deepseek-flash'],
-    models: ['deepseek-flash', 'deepseek-v4-pro'],
-  },
-  local: {
-    label: '로컬 LLM (Ollama 등)', format: 'openai', base: 'http://localhost:11434/v1', needsKey: false, vision: true,
-    models: ['gemma3', 'qwen2.5vl', 'llama3.2-vision'],
+  // ponytail: xAI through its OpenAI-compatible /chat/completions, which its docs now call legacy
+  // ("new integrations should use Responses"); add a /v1/responses format if xAI drops it.
+  xai: {
+    label: 'xAI (Grok)', format: 'openai', base: 'https://api.x.ai/v1',
+    models: ['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3', 'grok-4.20-0309-reasoning'],
+    imageModels: ['grok-imagine-image-2.0', 'grok-imagine-image'],
   },
 };
+
+/** The platform named `name`, or null. Own keys only, so stored names like "toString" are not platforms. */
+export const providerOf = (name) => (typeof name === 'string' && Object.hasOwn(PROVIDERS, name) ? PROVIDERS[name] : null);
 
 export const TIMEOUT_MS = 180_000;
 const MAX_REPLY = 200_000; // chars; same cap as a record's text in backups. Stops a model stuck in a loop.
@@ -37,15 +37,10 @@ export class LLMError extends Error {
   constructor(message, code) { super(message); this.name = 'LLMError'; this.code = code; }
 }
 
-export function supportsVision(cfg) {
-  const v = PROVIDERS[cfg.provider]?.vision;
-  return Array.isArray(v) ? v.includes(cfg.model) : v !== false;
-}
-
 const BUILD = {
   openai: ({ base, cfg, system, text, imgs, stream }) => ({
     url: `${base}/chat/completions`,
-    headers: { 'Content-Type': 'application/json', ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}) },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
     body: {
       model: cfg.model,
       messages: [
@@ -58,27 +53,6 @@ const BUILD = {
             : text,
         },
       ],
-      ...(stream ? { stream: true } : {}),
-    },
-  }),
-  anthropic: ({ base, cfg, system, text, imgs, stream }) => ({
-    url: `${base}/v1/messages`,
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': cfg.apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: {
-      model: cfg.model,
-      max_tokens: 4096,
-      ...(system ? { system } : {}),
-      messages: [{
-        role: 'user',
-        content: imgs.length
-          ? [...imgs.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })), { type: 'text', text }]
-          : text,
-      }],
       ...(stream ? { stream: true } : {}),
     },
   }),
@@ -97,14 +71,12 @@ const PARSE = {
     const c = j?.choices?.[0]?.message?.content;
     return Array.isArray(c) ? c.map((p) => p?.text || '').join('') : c;
   },
-  anthropic: (j) => (j?.content || []).filter((b) => b?.type === 'text').map((b) => b.text).join('\n'),
   gemini: (j) => (j?.candidates?.[0]?.content?.parts || []).filter((p) => !p?.thought).map((p) => p?.text || '').join(''),
 };
 
 /** Text piece carried by one parsed SSE `data:` JSON. */
 const DELTA = {
   openai: (j) => j?.choices?.[0]?.delta?.content,
-  anthropic: (j) => (j?.type === 'content_block_delta' && j.delta?.type === 'text_delta' ? j.delta.text : ''),
   gemini: PARSE.gemini, // every chunk is a whole GenerateContentResponse
 };
 
@@ -148,8 +120,8 @@ const blobToPart = (blob) =>
 /** Never let a key leak through a server-echoed error message. */
 const redact = (s, key) => (key && key.length > 3 ? String(s).split(key).join('***') : String(s));
 
-// Errors sent inside a 200 stream: Anthropic `event: error` ({type, error:{type, message}}),
-// OpenAI-compatible servers and Gemini ({ error: { code?, message } }).
+// Errors sent inside a 200 stream: { error: { code?, type?, message } }. Some servers name the kind in
+// `type` instead of a numeric `code`.
 const STREAM_STATUS = { invalid_request_error: 400, authentication_error: 401, permission_error: 403, not_found_error: 404, request_too_large: 413, rate_limit_error: 429, overloaded_error: 529 };
 const streamError = (j, cfg) => httpError(Number(j.error?.code) || STREAM_STATUS[j.error?.type] || 500, j, '', cfg);
 
@@ -198,10 +170,10 @@ function httpError(status, json, raw, cfg) {
 }
 
 export async function callLLM(cfg, { system = '', text = '', images = [] } = {}, { timeoutMs = TIMEOUT_MS, onDelta } = {}) {
-  const prov = PROVIDERS[cfg?.provider];
+  const prov = providerOf(cfg?.provider);
   if (!prov) throw new LLMError('알 수 없는 플랫폼이에요. 설정에서 연결을 다시 확인해 주세요.', 'config');
   if (!cfg.model) throw new LLMError('모델명이 비어 있어요. 설정에서 모델을 골라 주세요.', 'config');
-  if (prov.needsKey && !cfg.apiKey) throw new LLMError('API 키가 비어 있어요. 설정에서 키를 넣어 주세요 🔑', 'auth');
+  if (!cfg.apiKey) throw new LLMError('API 키가 비어 있어요. 설정에서 키를 넣어 주세요 🔑', 'auth');
 
   const imgs = await Promise.all(images.map(blobToPart));
   const base = (cfg.baseUrl || prov.base).trim().replace(/\/+$/, '');
@@ -240,7 +212,7 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
     if (e?.name === 'AbortError')
       throw new LLMError(`${Math.round(timeoutMs / 1000)}초 동안 답이 없어서 요청을 멈췄어요 ⌛ 이미지 수를 줄이거나 잠시 뒤 다시 시도해 주세요.`, 'timeout');
     throw new LLMError(
-      '서버에 연결하지 못했어요 📡 인터넷 연결과 Base URL을 확인해 주세요. 로컬 LLM이라면 서버가 켜져 있는지, CORS 허용(예: OLLAMA_ORIGINS)이 돼 있는지도 봐 주세요.',
+      '서버에 연결하지 못했어요 📡 인터넷 연결과 Base URL을 확인해 주세요.',
       'network',
     );
   } finally {

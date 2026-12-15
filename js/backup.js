@@ -1,7 +1,7 @@
 // JSON backup: images travel as data URLs, API keys are dropped unless asked for.
 // parseBackup is a trust boundary: it whitelists fields and accepts only data:image/ URLs.
 import { getAll } from './db.js';
-import { PROVIDERS } from './llm.js';
+import { providerOf } from './llm.js';
 
 const blobToDataUrl = (blob) =>
   new Promise((resolve, reject) => {
@@ -53,20 +53,20 @@ export function parseBackup(text) {
   if (d?.app !== 'drawing-coach' || d.version !== 1) fail('드로잉 코치 백업(버전 1)이 아니에요.');
   for (const k of ['connections', 'projects', 'images', 'records']) if (!Array.isArray(d[k])) fail(`"${k}" 목록이 없어요.`);
 
-  const connections = d.connections.map((c) => {
-    if (!PROVIDERS[c?.provider]) fail('알 수 없는 플랫폼이 들어 있어요.');
-    return {
-      id: id(c.id, '연결'), provider: c.provider, name: str(c.name, 200), model: str(c.model, 200),
-      apiKey: str(c.apiKey, 1000), baseUrl: str(c.baseUrl, 1000), createdAt: time(c.createdAt), updatedAt: time(c.updatedAt),
-    };
-  });
+  // connections to platforms this app no longer has (older backups) are left out; everything else still loads
+  const connections = d.connections.filter((c) => providerOf(c?.provider)).map((c) => ({
+    id: id(c.id, '연결'), provider: c.provider, name: str(c.name, 200), model: str(c.model, 200), imageModel: str(c.imageModel, 200),
+    apiKey: str(c.apiKey, 1000), baseUrl: str(c.baseUrl, 1000), createdAt: time(c.createdAt), updatedAt: time(c.updatedAt),
+  }));
+
+  const cids = new Set(connections.map((c) => c.id));
 
   const projects = d.projects.map((p) => ({
     id: id(p?.id, '프로젝트'),
     name: str(p.name, 200) || '이름 없는 프로젝트',
     goal: str(p.goal, 5000),
     styleDesc: str(p.styleDesc, 5000),
-    connectionId: typeof p.connectionId === 'string' ? p.connectionId : null,
+    connectionId: cids.has(p.connectionId) ? p.connectionId : null, // a left-out connection → the default
     styleSheet: str(p.styleSheet),
     mySheet: str(p.mySheet),
     done: Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n, p.done?.[n] === true])),
@@ -95,6 +95,9 @@ export function parseBackup(text) {
     };
   });
 
-  const def = Array.isArray(d.meta) ? d.meta.find((m) => m?.key === 'defaultConnectionId' && typeof m.value === 'string') : null;
-  return { connections, projects, images, records, meta: def ? [{ key: def.key, value: def.value }] : [] };
+  const def = Array.isArray(d.meta) ? d.meta.find((m) => m?.key === 'defaultConnectionId' && cids.has(m.value)) : null;
+  return {
+    connections, projects, images, records, meta: def ? [{ key: def.key, value: def.value }] : [],
+    dropped: d.connections.length - connections.length, // not a store: replaceAll ignores it
+  };
 }
