@@ -17,11 +17,11 @@ export async function dataView(_, ctx) {
       h('p', { class: persisted ? 'status ok' : 'muted' }, persisted
         ? '✅ 영구 저장이 켜져 있어요. 브라우저가 공간이 부족해도 마음대로 지우지 않아요.'
         : '영구 저장이 꺼져 있어요. 기기 공간이 부족하면 브라우저가 데이터를 지울 수도 있어요.'),
-      !persisted && storage.persist && h('button', { type: 'button', class: 'btn', onclick: async () => {
+      !persisted && storage.persist ? h('button', { type: 'button', class: 'btn', onclick: async () => {
         const ok = await storage.persist();
         toast(ok ? '영구 저장을 허락받았어요 🛡️' : '브라우저가 거절했어요 😢 Safari는 홈 화면에 추가한 뒤 다시 시도하면 잘 돼요.', ok ? 'success' : 'warn');
         ctx.refresh();
-      } }, '🛡️ 영구 저장 요청'));
+      } }, '🛡️ 영구 저장 요청') : ''); // native append() would print a bare false as "false"
   } else {
     usage.append(h('p', { class: 'muted' }, '이 브라우저(또는 http 주소)에서는 저장 공간 정보를 볼 수 없어요.'));
   }
