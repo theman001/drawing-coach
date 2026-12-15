@@ -1,0 +1,21 @@
+# 서빙할 것은 앱 파일(index.html, css, js, fonts, icons, sw.js, manifest, _headers)뿐이다.
+# 빌드 단계가 없어서 저장소 루트가 곧 사이트라, 나머지는 여기서 뺀다.
+.claude
+.git
+.gitignore
+.playwright-mcp
+node_modules
+test-results
+playwright-report
+screenshots
+docs
+drawing-coach-redesign-handoff
+scripts
+tests
+CLAUDE.md
+README.md
+LICENSE
+package.json
+package-lock.json
+playwright.config.mjs
+wrangler.jsonc
