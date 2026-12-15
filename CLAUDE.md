@@ -67,6 +67,7 @@ npm start                       # http://127.0.0.1:4173 로 앱 실행
 - e2e는 `page.route`로 LLM 엔드포인트를 가로채 요청 형식(URL, 헤더, 이미지 필드)을 검증하고,
   `fake-server.spec.mjs`는 `tests/fake-llm.mjs`(4174 포트)로 실제 CORS 왕복을 검증한다.
 - 대화상자(confirm/prompt)는 클릭 **전에** `page.once('dialog', …)`로 처리한다. `waitForEvent('dialog')` 후 늦게 dismiss하면 간헐적으로 멈춘다.
+- 포트: e2e는 `APP_PORT`(기본 4173)·`FAKE_LLM_PORT`(4174), 스모크는 `SMOKE_PORT`(4183, 가짜 LLM은 +1). 여러 체크아웃을 동시에 돌릴 땐 서로 다르게 준다.
 - 토스트는 여러 개가 동시에 뜰 수 있으니 `page.locator('.toast', { hasText })`로 찾는다.
 
 ## 커밋 규칙

@@ -13,8 +13,9 @@ import { startFakeLLM } from '../../../tests/fake-llm.mjs';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 const OUT = arg('--out', 'screenshots');
-const APP = 'http://127.0.0.1:4183';
-const FAKE = 'http://127.0.0.1:4184/v1';
+const PORT = Number(process.env.SMOKE_PORT) || 4183; // app on PORT, fake LLM on PORT + 1
+const APP = `http://127.0.0.1:${PORT}`;
+const FAKE = `http://127.0.0.1:${PORT + 1}/v1`;
 const VIEWPORTS = {
   'ipad-1024x1366': { width: 1024, height: 1366 },
   'ipad-820x1180': { width: 820, height: 1180 },
@@ -22,7 +23,7 @@ const VIEWPORTS = {
   'desktop-1440x900': { width: 1440, height: 900 },
 };
 
-const servers = [await startStatic(4183), await startFakeLLM(4184)];
+const servers = [await startStatic(PORT), await startFakeLLM(PORT + 1)];
 const browser = await chromium.launch({ headless: !process.argv.includes('--headed') });
 const page = await browser.newPage({ viewport: VIEWPORTS['desktop-1440x900'] });
 const problems = [];

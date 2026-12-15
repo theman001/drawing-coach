@@ -43,7 +43,7 @@ cp screenshots/desktop-1440x900-light-settings.png docs/screenshots/desktop-sett
 ```
 
 ## 실패했을 때
-- 포트 충돌(4183/4184): 다른 프로세스를 확인한다. 스크립트 상단 상수로 포트를 바꿀 수 있다.
+- 포트 충돌(4183/4184): 다른 프로세스를 확인하거나 `SMOKE_PORT=4283 npm run smoke`처럼 바꾼다 (가짜 LLM은 +1).
 - `browserType.launch: Executable doesn't exist`: `npx playwright install chromium`.
 - 특정 단계 실패: `--headed`로 다시 돌려 화면을 보거나, 같은 흐름의 e2e(`npx playwright test tests/e2e/flow.spec.mjs --trace on`)로 트레이스를 남긴다.
 - 프롬프트 문구를 바꾼 뒤 엉뚱한 답이 오면 `tests/fake-llm.mjs`의 `cannedReply` 정규식을 맞춘다.
