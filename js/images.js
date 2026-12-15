@@ -33,7 +33,10 @@ export async function saveImages(files, { projectId, step, kind }) {
   const rows = [];
   for (const f of files) {
     const { blob, width, height } = await toJpeg(f);
-    rows.push(await put('images', { id: uid(), projectId, step, kind, blob, width, height, createdAt: Date.now() }));
+    // Safari Private Browsing can't keep Blobs in IndexedDB ("UnknownError: Error preparing Blob/File data")
+    rows.push(await put('images', { id: uid(), projectId, step, kind, blob, width, height, createdAt: Date.now() }).catch((e) => {
+      throw new Error(`이미지를 브라우저에 저장하지 못했어요 😢 (${e?.name}) Safari 개인정보 보호 브라우징(비공개 탭)에서는 이미지를 저장할 수 없으니 일반 탭에서 열어 주세요. 저장 공간이 꽉 찼을 수도 있어요.`);
+    }));
   }
   return rows;
 }

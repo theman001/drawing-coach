@@ -32,11 +32,12 @@ const done = (req) => new Promise((resolve, reject) => { req.onsuccess = () => r
 async function tx(names, mode, fn) {
   const t = (await open()).transaction(names, mode);
   const out = fn(...[names].flat().map((n) => t.objectStore(n)));
-  await new Promise((resolve, reject) => {
+  const committed = new Promise((resolve, reject) => {
     t.oncomplete = resolve;
-    t.onerror = t.onabort = () => reject(t.error);
+    t.onabort = () => reject(t.error); // not onerror: t.error is still null there
   });
-  return out;
+  // all() also observes a failed request promise in `out`, so it is never an unhandled rejection
+  return (await Promise.all([out, committed]))[0];
 }
 
 export const get = (store, id) => tx(store, 'readonly', (s) => done(s.get(id)));
