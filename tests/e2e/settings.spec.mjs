@@ -114,3 +114,24 @@ test('없어진 플랫폼(옛 버전의 Claude 연결 등)은 지우기만 할 �
   await old.getByRole('button', { name: '삭제' }).click();
   await expect(page.getByRole('heading', { name: /어서 와요/ })).toBeVisible();
 });
+
+test('API 키 받는 법 모달: 선택한 플랫폼의 링크·절차, 외부 링크는 안전하게 열린다', async ({ page }) => {
+  await page.goto('/#/settings');
+  const expected = { openai: 'platform.openai.com/api-keys', gemini: 'aistudio.google.com/apikey', xai: 'console.x.ai' };
+  for (const [key, host] of Object.entries(expected)) {
+    await pickProvider(page, key);
+    await page.click('#key-help');
+    const dlg = page.locator('dialog.guide');
+    await expect(dlg).toBeVisible();
+    await expect(dlg.locator('.guide-steps li').first()).toBeVisible();
+    const first = dlg.locator('.guide-links a').first();
+    await expect(first).toHaveAttribute('href', new RegExp(host));
+    for (const a of await dlg.locator('.guide-links a').all()) {
+      await expect(a).toHaveAttribute('target', '_blank');
+      await expect(a).toHaveAttribute('rel', 'noopener noreferrer');
+      await expect(a).toHaveAttribute('href', /^https:\/\//);
+    }
+    await page.keyboard.press('Escape');
+    await expect(dlg).toHaveCount(0);
+  }
+});

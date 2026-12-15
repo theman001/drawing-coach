@@ -5,6 +5,39 @@ import { h, section, toast, uid } from '../ui.js';
 
 export const maskKey = (k) => (!k ? '(없음)' : k.length <= 8 ? '••••••••' : `${k.slice(0, 3)}••••${k.slice(-4)}`);
 
+// 플랫폼별 키 받는 법. 주소·메뉴 이름은 바뀔 수 있어서 확인한 날짜를 남긴다 (2026-12). 새 플랫폼은 PROVIDERS와 같은 키로 넣는다.
+const GUIDES = {
+  openai: {
+    links: [['API 키 페이지 열기', 'https://platform.openai.com/api-keys'], ['결제·크레딧 페이지', 'https://platform.openai.com/settings/organization/billing/overview'], ['선불 결제 안내', 'https://help.openai.com/en/articles/8264644-setting-up-and-managing-prepaid-api-billing']],
+    steps: [
+      'OpenAI 계정으로 로그인해요. ChatGPT 구독과 API 결제는 따로예요. 구독 중이어도 API는 별도로 충전해야 해요.',
+      '결제·크레딧 페이지에서 카드를 등록하고 선불 크레딧을 충전해요. 최소 $5부터예요. 크레딧이 없으면 호출이 거절돼요.',
+      'API 키 페이지에서 새 비밀 키(Create new secret key)를 만들어요. 전체 키는 만들 때 한 번만 보이니 바로 복사해 두세요.',
+      '결제 페이지에서 월 사용 한도를 걸어 두면 안심이에요.',
+    ],
+    note: '이미지 생성 모델은 계정 인증(조직 확인)을 요구할 수 있어요. 그럴 땐 OpenAI가 안내하는 절차를 따라 주세요.',
+  },
+  gemini: {
+    links: [['API 키 페이지 열기', 'https://aistudio.google.com/apikey'], ['결제 페이지', 'https://aistudio.google.com/billing'], ['결제 안내 문서', 'https://ai.google.dev/gemini-api/docs/billing']],
+    steps: [
+      'Google 계정으로 Google AI Studio의 API 키 페이지에 들어가요.',
+      'API 키 만들기(Create API key)를 눌러 프로젝트를 고르거나 새로 만들고, 키를 복사해요.',
+      '코치(추론 모델)는 무료 등급으로 시작해 볼 수 있어요. 무료 한도는 모델마다 달라요.',
+      '이미지 생성 모델은 유료 등급이 필요해요. 결제 페이지에서 결제 계정을 연결하거나 선불로 충전해요.',
+    ],
+    note: '결제를 연결했는데도 무료 등급 한도가 0이라는 오류(429)가 나면, 결제가 연결된 프로젝트에서 키를 새로 만들어 보세요.',
+  },
+  xai: {
+    links: [['xAI 콘솔 열기', 'https://console.x.ai'], ['빠른 시작 문서', 'https://docs.x.ai/docs/quickstart'], ['팀·결제 문서', 'https://docs.x.ai/docs/teams-and-billing']],
+    steps: [
+      'xAI 콘솔(console.x.ai)에 가입하거나 로그인해요.',
+      '콘솔의 결제(Billing) 메뉴에서 크레딧을 충전해요. 공식 안내는 충전한 뒤 키를 만드는 순서예요. 크레딧이 떨어지면 요청이 거절돼요.',
+      '콘솔의 API Keys 메뉴에서 새 키를 만들고 복사해요. 창을 닫기 전에 꼭 복사해 두세요.',
+    ],
+    note: '키와 결제는 콘솔에서 고른 팀에 묶여요. 팀이 여러 개면 맞는 팀인지 확인해 주세요.',
+  },
+};
+
 export async function settingsView(_, ctx) {
   const conns = (await getAll('connections')).sort((a, b) => a.createdAt - b.createdAt);
   const savedDefault = await getMeta('defaultConnectionId');
@@ -44,6 +77,26 @@ export async function settingsView(_, ctx) {
     apiKey: h('input', { id: 'conn-key', type: 'password', required: true, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }),
     baseUrl: h('input', { id: 'conn-base', type: 'text', inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', required: true }),
   };
+  // 선택된 플랫폼의 키 받는 법을 모달로. 열 때마다 새로 만든다.
+  const openGuide = () => {
+    const key = f.provider.value;
+    const g = GUIDES[key];
+    const dlg = h('dialog', { class: 'modal guide', 'aria-labelledby': 'guide-title' },
+      h('div', { class: 'modal-head' },
+        h('div', {}, h('h2', { id: 'guide-title' }, `${PROVIDERS[key].label} API 키 받는 법`),
+          h('p', {}, '결제는 플랫폼이 직접 받아요. 이 앱은 결제에 관여하지 않아요.')),
+        h('button', { type: 'button', class: 'modal-close', 'aria-label': '닫기', onclick: () => dlg.close() }, icon('close'))),
+      h('ol', { class: 'guide-steps' }, g.steps.map((t) => h('li', {}, t))),
+      g.note && h('p', { class: 'hint warn' }, g.note),
+      h('p', { class: 'hint' }, '받은 키는 아래 "API 키" 칸에 붙여넣어요. 요금과 메뉴 이름은 바뀔 수 있어요. (확인: 2026-12)'),
+      h('div', { class: 'guide-links' }, g.links.map(([label, href], i) =>
+        h('a', { class: `btn${i ? '' : ' primary'}`, href, target: '_blank', rel: 'noopener noreferrer' }, label, i ? null : icon('arrow-right', { size: 18 })))));
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+  };
+  const keyHelp = h('button', { type: 'button', class: 'btn key-help', id: 'key-help', onclick: openGuide }, 'API 키는 어디서 받나요?');
   const keyToggle = h('button', { type: 'button', class: 'btn ghost', 'aria-pressed': 'false' }, '보기');
   keyToggle.addEventListener('click', () => {
     const show = f.apiKey.type === 'password';
@@ -98,6 +151,7 @@ export async function settingsView(_, ctx) {
         field('추론 모델', f.model, h('small', {}, '그림을 보고 분석·피드백하는 코치 모델이에요.')),
         field('이미지 생성 모델', f.imageModel, h('small', {}, '연습 그림을 만들어 낼 때 쓸 모델이에요.')))),
     h('div', { class: 'form-step' }, stepHead(3, 'API 키와 이름'),
+      keyHelp,
       field('이름', f.name),
       h('div', { class: 'field' }, h('label', { for: 'conn-key' }, 'API 키'), h('div', { class: 'row nowrap' }, f.apiKey, keyToggle)),
       field('Base URL', f.baseUrl)),
