@@ -47,3 +47,7 @@ async function render({ keepScroll = false } = {}) {
 initLightbox();
 window.addEventListener('hashchange', () => render());
 render();
+
+// Offline app shell (sw.js). navigator.serviceWorker only exists in secure contexts (https, localhost),
+// so a plain-http LAN address quietly skips this. A failed registration never blocks the app.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('서비스 워커 등록 실패:', e));
