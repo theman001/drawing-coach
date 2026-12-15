@@ -284,6 +284,29 @@ export function sniffImage(b) {
 }
 
 const MAX_IMAGE_B64 = 30_000_000; // chars (~22 MB of image)
+const MAX_SIDE_PX = 8192, MAX_PIXELS = 40_000_000; // a tiny file can still claim a giant canvas and kill the tab while decoding
+
+/** { w, h } from the header of a PNG, JPEG or WebP (VP8X / VP8 / VP8L); null when unknown or truncated. */
+export function imageSize(b) {
+  const u32 = (i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  const le = (i, n) => { let v = 0; for (let k = n - 1; k >= 0; k--) v = v * 256 + b[i + k]; return v; };
+  let size = null;
+  if (b[0] === 0x89 && b.length >= 24) size = { w: u32(16), h: u32(20) };
+  else if (b[0] === 0xff) {
+    // walk the JPEG segments to the first SOF (0xC0..0xCF except DHT C4, JPG C8, DAC CC)
+    for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+      const m = b[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) { size = { w: (b[i + 7] << 8) | b[i + 8], h: (b[i + 5] << 8) | b[i + 6] }; break; }
+      i += m === 0xff ? 1 : 2 + ((b[i + 2] << 8) | b[i + 3]);
+    }
+  } else if (b.length >= 21) { // out-of-range reads give NaN, which the final check rejects
+    const kind = String.fromCharCode(b[12], b[13], b[14], b[15]);
+    if (kind === 'VP8X') size = { w: 1 + le(24, 3), h: 1 + le(27, 3) };
+    else if (kind === 'VP8 ') size = { w: le(26, 2) & 0x3fff, h: le(28, 2) & 0x3fff };
+    else if (kind === 'VP8L') { const v = le(21, 4); size = { w: 1 + (v & 0x3fff), h: 1 + ((v >>> 14) & 0x3fff) }; }
+  }
+  return size && size.w > 0 && size.h > 0 ? size : null;
+}
 
 /** One picture from the connection's image model. Resolves with a Blob that is verified to be PNG/JPEG/WebP. */
 export async function generateImage(cfg, { prompt = '' } = {}, { timeoutMs = TIMEOUT_MS } = {}) {
@@ -292,11 +315,18 @@ export async function generateImage(cfg, { prompt = '' } = {}, { timeoutMs = TIM
 
   const req = IMAGE_BUILD[prov.format]({ base: baseOf(cfg, prov), cfg, prompt });
   const errCfg = { ...cfg, model: cfg.imageModel }; // 404 etc. should blame the image model
-  const b64 = await send(errCfg, req, timeoutMs, async (res) => parseImage(prov.format, await readJson(res, errCfg)));
+  const b64 = await send(errCfg, req, timeoutMs, async (res) => {
+    // a server that announces a giant body is not read at all (readJson buffers the whole text)
+    if (res.ok && Number(res.headers.get('content-length')) > MAX_IMAGE_B64 * 1.5)
+      throw new LLMError('받은 이미지가 너무 커서 버렸어요 🧹 다시 시도해 주세요.', 'bad_image');
+    return parseImage(prov.format, await readJson(res, errCfg));
+  });
   if (!b64) throw new LLMError('이미지를 받지 못했어요 🤔 안전 필터에 걸렸거나 이 모델이 그림을 못 만든 것 같아요. 설명을 바꿔 다시 시도해 주세요.', 'empty');
   const bytes = b64.length > MAX_IMAGE_B64 ? null : (() => { try { return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { return null; } })();
   const type = bytes && sniffImage(bytes);
-  if (!type) throw new LLMError('받은 파일이 올바른 이미지(PNG/JPEG/WebP)가 아니라서 버렸어요 🧹 다시 시도해 주세요.', 'bad_image');
+  const dim = type && imageSize(bytes);
+  if (!dim || dim.w > MAX_SIDE_PX || dim.h > MAX_SIDE_PX || dim.w * dim.h > MAX_PIXELS)
+    throw new LLMError('받은 파일이 올바른 이미지(PNG/JPEG/WebP)가 아니거나 너무 커서 버렸어요 🧹 다시 시도해 주세요.', 'bad_image');
   return new Blob([bytes], { type });
 }
 

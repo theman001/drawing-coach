@@ -162,3 +162,25 @@ test('이미지 모델이 비어 있는 연결(옛 연결·백업)은 호출 없
   await expect(page.locator('.status.error a')).toHaveAttribute('href', '#/settings');
   expect(calls.length).toBe(before);
 });
+
+test('남이 준 백업의 연습 그림 기록(지시문·메타에 HTML/스크립트)도 글자 그대로만 보이고 요소가 생기지 않는다', async ({ page }) => {
+  const evil = '<img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>[x](javascript:alert(1))';
+  const backup = {
+    app: 'drawing-coach', version: 1, connections: [],
+    projects: [{ id: 'p1', name: '위조', createdAt: 1, updatedAt: 1 }],
+    images: [{ id: 'i1', projectId: 'p1', step: 4, kind: 'gen', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', createdAt: 1 }],
+    records: [{ id: 'r1', projectId: 'p1', step: 4, kind: 'practiceImage', text: evil, prompt: 'p', imageIds: ['i1'], meta: { focus: evil, subject: evil }, model: evil, createdAt: 1 }],
+  };
+  await page.goto('/#/data');
+  page.once('dialog', (d) => d.accept());
+  await page.setInputFiles('#backup-import', { name: 'evil.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  await expect(page).toHaveURL(/#\/projects$/);
+  await page.goto('/#/project/p1/4');
+  const rec = card(page);
+  await expect(rec).toHaveCount(1);
+  await rec.locator('summary').click();
+  await expect(rec.locator('details')).toContainText('<script>window.__pwned=1</script>'); // 글자 그대로
+  expect(await rec.locator('script, a:not(.thumb-btn), svg, iframe, [onerror]').count()).toBe(0);
+  expect(await rec.locator('img').count()).toBe(1); // 생성 그림 썸네일 하나뿐 (지시문 속 <img>는 요소가 아니다)
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+});

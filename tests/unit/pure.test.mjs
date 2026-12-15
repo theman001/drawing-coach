@@ -146,3 +146,18 @@ test('백업 왕복: 연습 그림 기록(practiceImage)과 AI 생성 이미지(
   assert.deepEqual(out.records[0].imageIds, ['i1']);
   assert.deepEqual(out.records[0].meta, { subject: '고양이', focus: '손 비율' }); // 화이트리스트 밖 키는 버린다
 });
+
+test('백업: 연습 그림 메타 검증 (길이 200자 제한·문자열만), 깨진 base64와 SVG 이미지는 한국어 오류로 거절', () => {
+  const mk = (over) => JSON.stringify({
+    app: 'drawing-coach', version: 1, connections: [],
+    projects: [{ id: 'p1', name: 'P' }],
+    images: [{ id: 'i1', projectId: 'p1', step: 4, kind: 'gen', dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', ...over.image }],
+    records: [{ id: 'r1', projectId: 'p1', step: 4, kind: 'practiceImage', text: 't', imageIds: ['i1'], meta: over.meta ?? {} }],
+  });
+  const m = parseBackup(mk({ meta: { focus: 'x'.repeat(500), subject: 123 } })).records[0].meta;
+  assert.equal(m.focus.length, 200);
+  assert.ok(!('subject' in m)); // 문자열이 아니면 버린다
+  assert.throws(() => parseBackup(mk({ image: { dataUrl: 'data:image/svg+xml;base64,PHN2Zy8+' } })), /data:image/);
+  assert.throws(() => parseBackup(mk({ image: { dataUrl: 'data:image/png;base64,%%%깨짐' } })), /백업 파일을 읽을 수 없어요|data:image/);
+  assert.throws(() => parseBackup(mk({ image: { dataUrl: 'data:image/png;base64,AAAAA' } })), /이미지 데이터가 깨져/);
+});

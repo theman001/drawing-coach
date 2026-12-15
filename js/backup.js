@@ -41,7 +41,8 @@ const sameOrigin = (url, base) => { try { return new URL(url).origin === new URL
 function dataUrlToBlob(url) {
   const comma = url.indexOf(',');
   const mime = url.slice(5, url.indexOf(';'));
-  const bin = atob(url.slice(comma + 1));
+  let bin;
+  try { bin = atob(url.slice(comma + 1)); } catch { fail('이미지 데이터가 깨져 있어요.'); }
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type: mime });

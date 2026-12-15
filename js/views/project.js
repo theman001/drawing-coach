@@ -46,6 +46,7 @@ export async function projectView([id, stepStr], ctx) {
   }
 
   const status = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
+  const drawStatus = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' }); // 4단계 ③ 연습 그림 (retry도 여기에 보인다)
   const view = h('div', { class: 'stack project-view' });
   const recordList = h('div', { class: 'records' });
 
@@ -55,7 +56,7 @@ export async function projectView([id, stepStr], ctx) {
    * draw: 연습 그림. Two calls (reasoning model writes the image brief, image model paints it), one stored image.
    * statusEl: where the progress / error text goes.
    */
-  async function runAI({ kind, text, files = [], fileKind, existing = [], meta = {}, draw = false, statusEl = status }) {
+  async function runAI({ kind, text, files = [], fileKind, existing = [], meta = {}, draw = false, statusEl = draw && n === 4 ? drawStatus : status }) {
     const conn = await resolveConnection(project);
     if (!conn) {
       statusEl.className = 'status error';
@@ -115,11 +116,11 @@ export async function projectView([id, stepStr], ctx) {
         reply = await callLLM(conn, { system: buildSystemPrompt(project, n), text, images: sent.map((i) => i.blob) }, { onDelta });
       }
       if (kind === 'varyScore') meta.score = parseScore(reply) ?? undefined;
+      await save(); // before the record: if this fails, the rollback below leaves no record pointing at a deleted image
       await put('records', {
         id: uid(), projectId: id, step: n, kind, text: reply, prompt: text, imageIds: sent.map((i) => i.id), meta,
         model: `${conn.name} · ${conn.model}${draw ? ` / ${conn.imageModel}` : ''}`, createdAt: Date.now(),
       });
-      await save();
       toast(draw ? '연습 그림이 도착했어요 🎨' : '코치의 답장이 도착했어요 ✉️', 'success');
       ctx.refresh();
       return true;
@@ -128,7 +129,7 @@ export async function projectView([id, stepStr], ctx) {
       if (saved.length) await delMany('images', saved.map((i) => i.id));
       statusEl.className = 'status error';
       statusEl.setAttribute('role', 'alert');
-      statusEl.textContent = `${e.message}${saved.length ? '\n방금 올린 이미지는 저장하지 않았어요. 다시 시도해 주세요.' : ''}`;
+      statusEl.textContent = `${e.message}${saved.length && !draw ? '\n방금 올린 이미지는 저장하지 않았어요. 다시 시도해 주세요.' : ''}`;
       return false;
     } finally {
       clearInterval(timer);
@@ -255,7 +256,6 @@ export async function projectView([id, stepStr], ctx) {
       const picker = filePicker({ max: 4, label: '과제 결과를 고르거나 끌어다 놓으세요 (최대 4장)' });
       const memo = memoBox('drill-memo');
       const focus = h('input', { id: 'drill-focus', maxlength: 100, placeholder: '예: 손 비율, 눈꼬리 각도 (비우면 최근 과제·피드백 기준)' });
-      const drawStatus = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
       return [
         section('① 과제 받기',
           sheetWarning(),
@@ -283,7 +283,7 @@ export async function projectView([id, stepStr], ctx) {
           h('div', { class: 'row' }, aiBtn('🖼 연습 그림 만들기', () => {
             const f = focus.value.trim();
             runAI({
-              kind: 'practiceImage', draw: true, statusEl: drawStatus, meta: f ? { focus: f } : {},
+              kind: 'practiceImage', draw: true, meta: f ? { focus: f } : {},
               text: PROMPTS.practiceImage4({ feedback: feedback.map((r) => r.text), assignment: latest?.text, focus: f }),
             });
           })),

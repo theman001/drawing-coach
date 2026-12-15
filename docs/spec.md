@@ -134,7 +134,7 @@ AI는 **대신 그려 주지 않고** 관찰 포인트와 고치는 법만 알�
 | Gemini | `POST {base}/models/{imageModel}:generateContent` · `x-goog-api-key` · `{ contents, generationConfig: { responseModalities: ["TEXT","IMAGE"] } }` | `candidates[0].content.parts[]`의 `inlineData`(또는 `inline_data`)`.data` |
 
 - 타임아웃·`no-referrer`·`credentials: omit`·오류 번역·키 가림은 `callLLM`과 같다(공통 `send`). 404 문구는 **이미지 모델명**을 가리킨다. 스트리밍은 없다.
-- **응답 검증**: base64 길이 3,000만 자 초과·디코딩 실패·**매직 바이트가 PNG/JPEG/WebP가 아님**(SVG·GIF 포함)이면 버린다(`bad_image`). 서버가 말하는 MIME은 믿지 않는다. 이미지가 없으면(안전 필터 등) `empty` 오류.
+- **응답 검증**: `Content-Length`가 4,500만을 넘으면 본문을 읽지 않는다. base64 길이 3,000만 자 초과·디코딩 실패·**매직 바이트가 PNG/JPEG/WebP가 아님**(SVG·GIF 포함)·**헤더의 해상도가 한 변 8,192px 또는 총 4,000만 픽셀 초과**(해상도 폭탄)·헤더를 못 읽음이면 디코딩 전에 버린다(`bad_image`). 서버가 말하는 MIME은 믿지 않는다. 이미지가 없으면(안전 필터 등) `empty` 오류.
 
 ### 0.7 시스템 프롬프트 구성
 AI 요청마다 아래를 순서대로 이어 붙인다(`buildSystemPrompt`).
