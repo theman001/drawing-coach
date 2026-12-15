@@ -36,6 +36,16 @@ myprov: {
 - 오류 번역은 `httpError`가 공통 처리한다. 플랫폼이 특이한 코드로 키 오류를 주면(예: Gemini는 400 + "API key not valid") 거기에 조건을 더한다.
 - `console.log(cfg)` 같은 디버그 출력은 남기지 않는다. 키가 찍힌다.
 
+## 2-1. (새 포맷일 때만) 스트리밍 추가
+화면은 `callLLM(…, { onDelta })`로 항상 스트리밍을 요청한다 (연결 테스트만 비스트리밍).
+- 공식 문서에서 스트리밍 요청법(본문 `stream: true`인지, URL이 바뀌는지)과 SSE 이벤트 모양을 확인한다.
+- `BUILD[format]`이 받는 `stream` 플래그로 요청을 바꾼다 (예: Gemini는 `:streamGenerateContent?alt=sse`).
+- `DELTA[format](json)` → 그 `data:` 한 줄에 실린 **새 텍스트 조각**(누적 아님). 생각(thinking) 파트·메타 이벤트는 `''`.
+- SSE 분해는 공통 `parseSSE`가 한다. 그 플랫폼이 SSE가 아닌 형식(NDJSON 등)이면 새 파서를 만들지 말고 먼저 사용자와 상의한다.
+- 스트림 안 오류가 `{ error: { … } }` 모양이 아니면 `readSSE`의 오류 감지에 조건을 더하고, 종류→HTTP 상태는 `STREAM_STATUS`에 넣는다.
+- 테스트: `tests/fake-llm.mjs`의 `sseEvents(format, text)`에 그 형식을 추가하면 가짜 서버(시간차 조각)와 `mockLLM`(한 번에)이 함께 쓴다.
+  `tests/unit/stream.test.mjs`의 플랫폼 반복문과 `tests/e2e/stream.spec.mjs`의 "플랫폼별 스트리밍 요청 형식"에 한 줄씩 추가한다.
+
 ## 3. 설정 화면 안내 (선택)
 - 플랫폼 특유의 주의사항이 있으면 `js/views/settings.js`에 `localHint`/`deepseekHint`처럼 힌트 문단을 추가하고 `applyProvider`에서 보이게 한다.
 - README의 "플랫폼별 키 발급처" 표에 한 줄 추가.

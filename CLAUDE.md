@@ -43,6 +43,7 @@ _headers              Cloudflare Pages 보안 헤더 (frame-ancestors 등 메타
 ## 보안 규칙
 - **AI 응답은 신뢰할 수 없는 입력.** 원문을 `innerHTML`에 넣지 않는다. `js/markdown.js`의 `md()`만 쓴다.
   이 렌더러는 전부 이스케이프한 뒤 제목·굵게·목록·표·코드·인용·hr만 태그로 되돌린다. **링크와 이미지는 만들지 않는다.**
+- **스트리밍 중인 부분 응답도 똑같이 `md()`로만** 그린다 (임시 카드 포함). 실패한 부분 응답은 저장하지 않는다.
 - 사용자 입력(프로젝트 이름, 메모, 연결 이름 등)도 전부 텍스트 노드로만 넣는다.
 - `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write`는 `js/markdown.js`의 `md()` 한 곳 외에는 쓰지 않는다.
 - CSP(`index.html` 메타): `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:;
