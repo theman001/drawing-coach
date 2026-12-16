@@ -55,6 +55,11 @@ test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률',
   await page.getByRole('button', { name: /모작 피드백 받기/ }).click();
   await expect(page.locator('.record')).toHaveCount(1);
   await expect(page.locator('.record')).toContainText('다음에 고칠 것');
+  await expect(page.locator('.record .score-big')).toContainText('6'); // 모작 피드백도 점수(6/10)를 큰 숫자로
+  await expect(page.locator('.record .badge', { hasText: '6/10' })).toBeVisible();
+  await expect(page.locator('.record .md')).not.toContainText('점수:'); // 점수 줄은 본문에서 뺀다
+  await expect(page.locator('.score-summary')).toHaveText('평균 6.0점 · 최근 6점 (채점 1번)');
+  expect(promptOf(calls.at(-1).body)).toContain('점수: N/10');
   await expect(page.locator('.record .thumb')).toHaveCount(2); // original + copy
   const sys3 = systemOf(calls.at(-1).body);
   expect(sys3).toContain('기준 시트: 스타일 시트');

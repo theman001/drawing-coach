@@ -29,6 +29,13 @@ test('markdown: a lone table-ish line or stray NUL never hangs or breaks', () =>
   assert.equal(renderMarkdown('\u00000\u0000 x'), '<p>0 x</p>');
 });
 
+test('모작 피드백 프롬프트는 "점수: N/10" 줄과 마지막 "다음에 고칠 것:" 줄을 요구하고, 둘 다 읽힌다', () => {
+  const p = PROMPTS.copyFeedback({ memo: '' });
+  assert.match(p, /"점수: N\/10"/);
+  assert.match(p, /마지막 줄은 반드시 "다음에 고칠 것:/);
+  assert.equal(parseScore('차이 2개\n\n점수: 6/10\n다음에 고칠 것: 외곽선 굵게'), 6);
+});
+
 test('parseScore takes the last "점수: N/10", clamps, else null', () => {
   assert.equal(parseScore('좋아요\n점수: 8/10'), 8);
   assert.equal(parseScore('**점수: 7 / 10**'), 7);

@@ -33,6 +33,7 @@ export async function projectView([id, stepStr], ctx) {
   const recs = records.sort(byNewest);
   const ofKind = (k) => recs.filter((r) => r.kind === k);
   const scored = ofKind('varyScore').filter((r) => Number.isFinite(r.meta?.score));
+  const copyScored = ofKind('copyFeedback').filter((r) => Number.isFinite(r.meta?.score)); // 모작 피드백의 점수 (옛 기록엔 없다)
   const stats = {
     copyCount: ofKind('copyFeedback').length,
     drillAssignCount: ofKind('drillAssign').length,
@@ -128,7 +129,7 @@ export async function projectView([id, stepStr], ctx) {
         };
         reply = await callLLM(conn, { system: buildSystemPrompt(project, n, { guide: !chat }), text, images: sent.map((i) => i.blob) }, { onDelta, session: session || undefined });
       }
-      if (kind === 'varyScore') meta.score = parseScore(reply) ?? undefined;
+      if (kind === 'varyScore' || kind === 'copyFeedback') meta.score = parseScore(reply) ?? undefined;
       await save(nextChat ? { session: { connId: conn.id, base: conn.baseUrl || '', id: nextChat, at: Date.now() } } : undefined); // before the record: if this fails, the rollback below leaves no record pointing at a deleted image
       await put('records', {
         id: uid(), projectId: id, step: n, kind, text: reply, prompt: text, imageIds: sent.map((i) => i.id), meta,
@@ -391,7 +392,7 @@ export async function projectView([id, stepStr], ctx) {
   // 제목이 "## …"로 나뉜 답장(적용 규칙, 일관성 체크)은 색 상자로. 인식 못 하면 그냥 마크다운이다.
   const TONES = [[/핵심|중요/, 'blue'], [/실수|흔들/, 'warn'], [/잘 지킨/, 'ok'], [/의식/, 'marker']];
   function body(r) {
-    if (r.kind !== 'varyRules' && r.kind !== 'ownCheck') return md(r.kind === 'copyFeedback' && nextFix(r.text) ? r.text.replace(/^.*다음에 고칠 것\s*[:：].*$/m, '') : r.text);
+    if (r.kind !== 'varyRules' && r.kind !== 'ownCheck') return md(r.kind === 'copyFeedback' ? r.text.replace(/^.*다음에 고칠 것\s*[:：].*$/m, '').replace(/^\W*점수\s*[:：].*$/m, '') : r.text); // 점수와 "다음에 고칠 것"은 큰 숫자·띠로 따로 보여 준다
     const [intro, ...parts] = r.text.split(/^#{2,4}[ \t]+/m);
     const boxes = parts.map((x) => { const [title, ...rest] = x.split('\n'); const tone = TONES.find(([re]) => re.test(title))?.[1]; return tone && { title: title.trim(), tone, text: rest.join('\n').trim() }; });
     if (!boxes.length || boxes.some((x) => !x)) return md(r.text);
@@ -409,11 +410,11 @@ export async function projectView([id, stepStr], ctx) {
         r.kind === 'practiceImage' && h('span', { class: 'badge' }, 'AI 생성'),
         r.meta?.subject && h('span', { class: 'badge soft' }, r.meta.subject),
         r.meta?.focus && h('span', { class: 'badge soft' }, r.meta.focus),
-        r.kind === 'varyScore' && h('span', { class: `badge ${Number.isFinite(score) ? (score >= 7 ? 'ok' : 'accent') : 'soft'}` }, Number.isFinite(score) ? `${score}/10` : '점수 못 읽음'),
+        (r.kind === 'varyScore' || Number.isFinite(score)) && h('span', { class: `badge ${Number.isFinite(score) ? (score >= 7 ? 'ok' : 'accent') : 'soft'}` }, Number.isFinite(score) ? `${score}/10` : '점수 못 읽음'),
         h('time', { class: 'muted small' }, fmtDate(r.createdAt)),
         r.model && h('span', { class: 'muted small' }, r.model)),
       imgs.length > 0 && h('div', { class: 'thumbs small' }, imgs.map((img) => thumb(img, img.kind === 'ref' ? '레퍼런스' : img.kind === 'gen' ? 'AI가 만든 연습 그림' : '내 그림'))),
-      r.kind === 'varyScore' && Number.isFinite(score) && h('p', { class: 'score-big' }, h('strong', {}, score), h('span', {}, '/ 10')),
+      Number.isFinite(score) && h('p', { class: 'score-big' }, h('strong', {}, score), h('span', {}, '/ 10')),
       r.kind === 'practiceImage'
         ? [h('p', { class: 'muted small' }, 'AI가 만든 그림이에요. 따라 그리는 재료로만 쓰고, 그림체는 레퍼런스와 스타일 시트를 기준으로 봐요.'),
            h('details', { class: 'brief' }, h('summary', {}, '이미지 지시문 보기'), md(r.text))]
@@ -439,6 +440,8 @@ export async function projectView([id, stepStr], ctx) {
     : [h('p', { class: 'muted' }, '아직 기록이 없어요. 위에서 코치를 불러 보세요!')]));
   const avg = scored.length ? scored.reduce((s, r) => s + r.meta.score, 0) / scored.length : null;
   const records_ = section('이 단계의 AI 기록',
+    n === 3 && copyScored.length > 0 && h('p', { class: 'score-summary' },
+      `평균 ${(copyScored.reduce((t, r) => t + r.meta.score, 0) / copyScored.length).toFixed(1)}점 · 최근 ${copyScored[0].meta.score}점 (채점 ${copyScored.length}번)`),
     n === 5 && h('p', { class: 'score-summary' }, avg == null
       ? '아직 채점 기록이 없어요.'
       : `평균 ${avg.toFixed(1)}점 · 7점 이상 ${stats.highScores}장 (채점 ${scored.length}번)`),
