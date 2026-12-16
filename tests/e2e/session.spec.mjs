@@ -18,13 +18,15 @@ async function ready(page, conn) {
   return id;
 }
 
-test('설정: 체크박스는 없고, Gemini를 고르면 서버 저장 안내(55일·그림 포함·앱에서 못 지움)가 보인다', async ({ page }) => {
+test('설정: 체크박스는 없고, Gemini·OpenAI를 고르면 서버 저장 안내(기간·그림 포함·앱에서 못 지움)가 보이고 xAI엔 없다', async ({ page }) => {
   await page.goto('/#/settings');
   await expect(page.locator('#conn-session')).toHaveCount(0);
-  await expect(page.locator('.session-hint')).toBeHidden(); // 첫 플랫폼은 OpenAI
-  await page.locator('#conn-provider label:has(input[value="gemini"])').click();
   const hint = page.locator('.session-hint');
-  await expect(hint).toBeVisible();
+  await expect(hint).toBeVisible(); // 첫 플랫폼은 OpenAI
+  await expect(hint).toContainText('OpenAI 서버');
+  await expect(hint).toContainText('30일');
+  await page.locator('#conn-provider label:has(input[value="gemini"])').click();
+  await expect(hint).toContainText('Google 서버');
   await expect(hint).toContainText('55일');
   await expect(hint).toContainText('보낸 그림');
   await expect(hint).toContainText('지울 수 없고');
@@ -32,11 +34,51 @@ test('설정: 체크박스는 없고, Gemini를 고르면 서버 저장 안내(5
   await expect(hint).toBeHidden();
 });
 
-test('OpenAI 연결은 세션 없이 기존 방식: chat/completions, Procreate 안내는 시스템 프롬프트에, 대화 표시 없음', async ({ page }) => {
+test('OpenAI: /responses로 프로젝트마다 대화 하나. 첫 턴 안내문, 다음 턴 previous_response_id, 새 대화로 시작하면 다시 안내문', async ({ page }) => {
   const calls = await mockLLM(page);
   await addConnection(page, { provider: 'openai' });
   const id = await createProject(page, '오픈AI');
   await page.goto(`/#/project/${id}/5`);
+  await expect(page.locator('.session-keep')).toContainText('OpenAI 서버에 30일 저장돼요'); // 첫 요청 전에도 보인다
+  await ask(page, '고양이');
+  const first = calls.at(-1);
+  expect(first.url).toBe('https://api.openai.com/v1/responses');
+  expect(first.body.previous_response_id).toBeUndefined();
+  expect(first.body.store).toBe(true);
+  expect(promptOf(first.body)).toContain('Procreate');
+  expect(systemOf(first.body)).not.toContain('Procreate');
+  await expect(page.locator('.session-note')).toContainText('대화 이어가는 중');
+  await ask(page, '자전거');
+  expect(calls.at(-1).body.previous_response_id).toBe('resp_1');
+  expect(promptOf(calls.at(-1).body)).not.toContain('Procreate');
+  await page.getByRole('button', { name: '새 대화로 시작' }).click();
+  await ask(page, '할머니');
+  expect(calls.at(-1).body.previous_response_id).toBeUndefined();
+  expect(promptOf(calls.at(-1).body)).toContain('Procreate');
+});
+
+test('OpenAI: 이어 가던 응답 id를 서버가 모르면(400 previous_response_not_found) 새 대화로 다시 보낸다', async ({ page }) => {
+  let lose = false;
+  const calls = await mockLLM(page, (body) => (lose && body.previous_response_id
+    ? { status: 400, body: { error: { message: "Previous response with id 'resp_1' not found.", type: 'invalid_request_error', param: 'previous_response_id', code: 'previous_response_not_found' } } }
+    : '## 핵심 규칙 3개\n1. 외곽선'));
+  await addConnection(page, { provider: 'openai' });
+  const id = await createProject(page, '오픈AI 만료');
+  await page.goto(`/#/project/${id}/5`);
+  await ask(page, '고양이');
+  lose = true;
+  await ask(page, '자전거');
+  lose = false;
+  expect(calls.slice(-2).map((c) => c.body.previous_response_id)).toEqual(['resp_1', undefined]);
+  await expect(page.locator('.toast', { hasText: '새 대화로 시작했어요' })).toBeVisible();
+});
+
+test('xAI 연결은 세션 없이 기존 방식: chat/completions, Procreate 안내는 시스템 프롬프트에, 대화·저장 표시 없음', async ({ page }) => {
+  const calls = await mockLLM(page);
+  await addConnection(page, { provider: 'xai' });
+  const id = await createProject(page, 'xAI');
+  await page.goto(`/#/project/${id}/5`);
+  await expect(page.locator('.session-keep')).toHaveCount(0);
   await ask(page, '고양이');
   expect(calls.at(-1).url).toContain('/chat/completions');
   expect(systemOf(calls.at(-1).body)).toContain('Procreate');

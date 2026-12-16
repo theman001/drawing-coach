@@ -4,7 +4,7 @@ import { addConnection, countRows, createProject, expect, KEY, makeImages, mockL
 
 const FAKE = `http://127.0.0.1:${Number(process.env.FAKE_LLM_PORT) || 4174}`;
 const DISSECT = cannedReply('분해해 줘');
-const imageUrls = (body) => body.messages.at(-1).content.filter((p) => p.type === 'image_url').map((p) => p.image_url.url);
+const imageUrls = (body) => (body.messages?.at(-1).content ?? body.input[0].content).filter((p) => p.type === 'image_url' || p.type === 'input_image').map((p) => p.image_url.url ?? p.image_url);
 const imageKinds = (page) => page.evaluate(() => new Promise((ok) => {
   indexedDB.open('drawing-coach').onsuccess = (e) => {
     e.target.result.transaction('images').objectStore('images').getAll().onsuccess = (r) => ok(r.target.result.map((i) => i.kind).sort());
@@ -167,7 +167,8 @@ test('다시 받기는 같은 프롬프트·같은 이미지 + 최신 스타일 
   await page.locator('.record').getByRole('button', { name: /다시 받기/ }).click();
   await expect(page.locator('.record')).toHaveCount(2);
   expect(calls).toHaveLength(2);
-  expect(promptOf(calls[1].body)).toBe(promptOf(calls[0].body));
+  // 첫 턴에는 대화 맨 앞에 Procreate 안내가 붙고, 다시 받기(이어 가는 턴)에는 없다. 나머지 프롬프트는 같아야 한다.
+  expect(promptOf(calls[0].body).endsWith(promptOf(calls[1].body))).toBe(true);
   expect(promptOf(calls[1].body)).toContain('눈이 어려웠어요');
   expect(imageUrls(calls[1].body)).toHaveLength(2);
   expect(imageUrls(calls[1].body)).toEqual(imageUrls(calls[0].body));

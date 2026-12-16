@@ -8,6 +8,7 @@
 //   POST /v1beta/models/{model}:generateContent with generationConfig.responseModalities → inlineData image
 //   POST /v1beta/interactions                → Gemini Interactions: keeps chats by id (previous_interaction_id; unknown id → 404),
 //                                              SSE step.delta events when stream:true. Its preflight refuses an Api-Revision header like Google's.
+//   POST /v1/responses                       → OpenAI Responses: previous_response_id chats (unknown id → 400 previous_response_not_found), SSE response.* events
 //   GET  /__forget                           → forget every Interactions chat (simulates expiry)
 //   GET  /__last                             → last request (method, path, headers, body) for debugging
 // Run alone: node tests/fake-llm.mjs [port]
@@ -42,6 +43,15 @@ export function sseEvents(format, text, size = 8, id = 'v1_x') {
   const pieces = [];
   for (let i = 0; i < chars.length; i += size) pieces.push(chars.slice(i, i + size).join(''));
   const ev = (data) => `data: ${JSON.stringify(data)}\n\n`;
+  if (format === 'responses') {
+    const typed = (type, data) => `event: ${type}\n${ev({ type, ...data })}`;
+    return [
+      typed('response.created', { response: { id, status: 'in_progress' } }),
+      typed('response.reasoning_summary_text.delta', { delta: '(생각 요약: 비밀)' }), // must not show
+      ...pieces.map((t) => typed('response.output_text.delta', { delta: t })),
+      typed('response.completed', { response: { id, status: 'completed' } }),
+    ];
+  }
   if (format === 'interactions') {
     return [
       `event: interaction.created\n${ev({ event_type: 'interaction.created', interaction: { id, status: 'in_progress' } })}`,
@@ -124,6 +134,16 @@ export function startFakeLLM(port = 4174, host = '127.0.0.1') {
       const text = typeof user === 'string' ? user : (user || []).map((p) => p.text || '').join('');
       if (body.stream === true) return sse(res, 'openai', cannedReply(text), cors, pace);
       return json(res, 200, { id: 'fake', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: cannedReply(text) }, finish_reason: 'stop' }] }, cors);
+    }
+    if (path.endsWith('/responses')) {
+      if (body.previous_response_id && !chats.has(body.previous_response_id))
+        return json(res, 400, { error: { message: `Previous response with id '${body.previous_response_id}' not found.`, type: 'invalid_request_error', param: 'previous_response_id', code: 'previous_response_not_found' } }, cors);
+      const input = body.input;
+      const text = typeof input === 'string' ? input : (input || []).flatMap((m) => m.content || []).filter((p) => p.type === 'input_text').map((p) => p.text).join('');
+      const id = `resp_${++seq}`;
+      chats.add(id);
+      if (body.stream === true) return sse(res, 'responses', cannedReply(text), cors, pace, id);
+      return json(res, 200, { id, object: 'response', status: 'completed', output: [{ type: 'reasoning', id: 'rs_1', summary: [] }, { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: cannedReply(text) }] }] }, cors);
     }
     if (path.endsWith('/interactions')) {
       if (body.previous_interaction_id && !chats.has(body.previous_interaction_id))

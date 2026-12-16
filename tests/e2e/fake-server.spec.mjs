@@ -67,3 +67,40 @@ test('가짜 LLM 서버 실제 왕복: Gemini 대화 이어가기 (스트리밍,
   expect(sent[3].body.previous_interaction_id).toBeUndefined();
   expect(sent[3].body.input).toContain('Procreate');
 });
+
+// OpenAI Responses: 실제 CORS 프리플라이트(authorization·content-type)와 실제 SSE 스트림, 서버가 모르는 id(400)의 복구
+test('가짜 LLM 서버 실제 왕복: OpenAI 프로젝트당 대화 하나 (스트리밍, 이어 가기, 서버가 모르면 새 대화)', async ({ page }) => {
+  const sent = [];
+  page.on('request', (r) => { if (r.url().endsWith('/responses')) sent.push({ body: r.postDataJSON() }); });
+  await addConnection(page, { provider: 'openai', baseUrl: `${FAKE}/v1`, apiKey: 'fake-key-12345' });
+  const id = await createProject(page, '오픈AI 이어가기');
+  await page.goto(`/#/project/${id}/5`);
+  const cards = page.locator('.record[data-kind=varyRules]');
+  const ask = async (subject, n) => {
+    await page.fill('#vary-subject', subject);
+    await page.getByRole('button', { name: '적용 규칙 받기' }).click();
+    await expect(cards).toHaveCount(n);
+  };
+  await ask('고양이', 1);
+  await ask('자전거', 2);
+  expect(sent).toHaveLength(2);
+  expect(sent[0].body.previous_response_id).toBeUndefined();
+  expect(sent[0].body.input).toContain('Procreate');
+  expect(sent[1].body.previous_response_id).toMatch(/^resp_\d+$/);
+  expect(sent[1].body.input).not.toContain('Procreate');
+  await expect(cards.first()).not.toContainText('비밀'); // 생각 요약 이벤트는 걸러진다
+
+  await page.evaluate(() => new Promise((ok) => {
+    indexedDB.open('drawing-coach').onsuccess = (e) => {
+      const store = e.target.result.transaction('projects', 'readwrite').objectStore('projects');
+      store.getAll().onsuccess = (r) => { const p = r.target.result[0]; p.session.id = 'resp_expired'; store.put(p).onsuccess = () => ok(); };
+    };
+  }));
+  await page.reload();
+  await ask('할머니', 3);
+  await expect(page.locator('.toast', { hasText: '새 대화로 시작했어요' })).toBeVisible();
+  expect(sent).toHaveLength(4);
+  expect(sent[2].body.previous_response_id).toBe('resp_expired');
+  expect(sent[3].body.previous_response_id).toBeUndefined();
+  expect(sent[3].body.input).toContain('Procreate');
+});

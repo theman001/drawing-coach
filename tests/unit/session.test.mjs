@@ -26,9 +26,9 @@ async function withFetch(responses, run) {
 }
 const sess = (extra = {}) => ({ previousId: '', preamble: '[프로크리에이트 안내]', onId: () => {}, ...extra });
 
-test('canSession: Gemini 연결이면 항상, 다른 플랫폼은 아니다', () => {
+test('canSession: Gemini·OpenAI 연결이면 항상, xAI는 아니다', () => {
   assert.equal(canSession(cfg()), true);
-  assert.equal(canSession({ provider: 'openai', model: 'm', apiKey: 'k' }), false);
+  assert.equal(canSession({ provider: 'openai', model: 'm', apiKey: 'k' }), true);
   assert.equal(canSession({ provider: 'xai', model: 'm', apiKey: 'k' }), false);
   assert.equal(canSession(null), false);
 });
@@ -57,12 +57,12 @@ test('다음 턴: previous_interaction_id만 붙이고 안내문은 다시 보�
   assert.deepEqual(ids, ['v1_B']);
 });
 
-test('세션 옵션을 안 주면(연결 테스트·그림 지시문) generateContent로 저장 없이, Gemini가 아니면 세션 옵션이 있어도 기존 방식', async () => {
+test('세션 옵션을 안 주면(연결 테스트·그림 지시문) generateContent로 저장 없이, 세션 플랫폼이 아니면(xAI) 세션 옵션이 있어도 기존 방식', async () => {
   let r = await withFetch([json({ candidates: [{ content: { parts: [{ text: 'a' }] } }] })], () => callLLM(cfg(), { text: 'q' }));
   assert.match(r.sent[0].url, /:generateContent$/);
   assert.ok(!('store' in r.sent[0].body));
   r = await withFetch([json({ choices: [{ message: { content: 'b' } }] })], () =>
-    callLLM({ provider: 'openai', model: 'm', apiKey: 'k' }, { text: 'q' }, { session: sess({ onId: () => assert.fail('저장하면 안 돼요') }) }));
+    callLLM({ provider: 'xai', model: 'm', apiKey: 'k' }, { text: 'q' }, { session: sess({ onId: () => assert.fail('저장하면 안 돼요') }) }));
   assert.match(r.sent[0].url, /\/chat\/completions$/);
   assert.ok(!('previous_interaction_id' in r.sent[0].body));
 });
@@ -189,4 +189,132 @@ test('너무 긴 답장은 JSON 경로에서도 멈춘다 (MAX_REPLY)', async ()
   await withFetch([json(turn('v1_L', 'ㅁ'.repeat(200_001)))], async () => {
     await assert.rejects(callLLM(cfg(), { text: 'q' }, { session: sess() }), (e) => e.code === 'too_long');
   });
+});
+
+// ---------- OpenAI Responses API (previous_response_id) ----------
+// 확인 상태 (2026-12-16): 요청 필드(instructions, previous_response_id, store, input_image.image_url)와 오류 문구는 실제 키로 확인했다
+// (크레딧이 없어 성공 응답은 못 받음). 성공 응답과 SSE 이벤트는 공식 문서 기준이다.
+const oai = (extra = {}) => ({ provider: 'openai', model: 'gpt-6-luna', apiKey: 'sk-SECRET-123456789', ...extra });
+const msg = (id, text) => ({ id, object: 'response', status: 'completed', output: [{ type: 'reasoning', id: 'rs_1', summary: [] }, { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }] });
+const oEvents = (list) => new Response(list.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+
+test('OpenAI canSession: openai만 (xAI·Gemini 외 다른 플랫폼은 아님)', () => {
+  assert.equal(canSession(oai()), true);
+  assert.equal(canSession({ provider: 'xai', model: 'm', apiKey: 'k' }), false);
+});
+
+test('OpenAI 첫 턴: /responses, Bearer, instructions, 안내문이 입력 앞에, previous 없음, store:true', async () => {
+  const ids = [];
+  const { sent, result } = await withFetch([json(msg('resp_A', '안녕'))], () =>
+    callLLM(oai(), { system: 'SYS', text: '질문' }, { session: sess({ onId: (i) => ids.push(i) }) }));
+  assert.equal(result, '안녕'); // reasoning 항목은 버린다
+  assert.deepEqual(ids, ['resp_A']);
+  assert.equal(sent[0].url, 'https://api.openai.com/v1/responses');
+  assert.equal(sent[0].init.headers.Authorization, 'Bearer sk-SECRET-123456789');
+  assert.deepEqual(sent[0].body, { model: 'gpt-6-luna', instructions: 'SYS', input: '[프로크리에이트 안내]\n\n질문', store: true });
+});
+
+test('OpenAI 다음 턴: previous_response_id, 안내문 없음, 이미지는 input_image(data URL)', async () => {
+  const blob = new Blob([Uint8Array.from([0xff, 0xd8, 0xff])], { type: 'image/jpeg' });
+  const { sent } = await withFetch([json(msg('resp_B', '답'))], () =>
+    callLLM(oai(), { system: 'SYS', text: '이어서', images: [blob] }, { session: sess({ previousId: 'resp_A' }) }));
+  assert.equal(sent[0].body.previous_response_id, 'resp_A');
+  assert.equal(sent[0].body.instructions, 'SYS'); // instructions는 그 요청에만 적용되니 매번 보낸다
+  assert.deepEqual(sent[0].body.input, [{ role: 'user', content: [{ type: 'input_text', text: '이어서' }, { type: 'input_image', image_url: 'data:image/jpeg;base64,/9j/' }] }]);
+});
+
+test('OpenAI 스트리밍: response.output_text.delta만 이어 붙이고 id는 response.completed에서', async () => {
+  const seen = [];
+  const ids = [];
+  const { sent, result } = await withFetch([oEvents([
+    { type: 'response.created', response: { id: 'resp_S', status: 'in_progress' } },
+    { type: 'response.reasoning_summary_text.delta', delta: '속마음' },
+    { type: 'response.output_text.delta', delta: '안녕' },
+    { type: 'response.output_text.delta', delta: '하세요' },
+    { type: 'response.completed', response: { id: 'resp_S', status: 'completed' } },
+  ])], () => callLLM(oai(), { text: 'q' }, { onDelta: (t) => seen.push(t), session: sess({ onId: (i) => ids.push(i) }) }));
+  assert.equal(result, '안녕하세요');
+  assert.equal(seen.at(-1), '안녕하세요');
+  assert.equal(sent[0].body.stream, true);
+  assert.deepEqual(ids, ['resp_S']);
+});
+
+test('OpenAI 스트림 오류(error / response.failed)와 completed 없이 끝난 스트림은 실패, id 저장 없음', async () => {
+  const ids = [];
+  const run = (events, re) => withFetch([oEvents(events)], async () => {
+    await assert.rejects(callLLM(oai(), { text: 'q' }, { onDelta: () => {}, session: sess({ onId: (i) => ids.push(i) }) }), re);
+  });
+  await run([{ type: 'response.created', response: { id: 'resp_1' } }, { type: 'response.output_text.delta', delta: '반쯤' }, { type: 'error', code: 'server_error', message: 'boom sk-SECRET-123456789' }], (e) => !e.message.includes('sk-SECRET-123456789'));
+  await run([{ type: 'response.created', response: { id: 'resp_2' } }, { type: 'response.failed', response: { id: 'resp_2', status: 'failed', error: { message: 'failed' } } }], /./);
+  await run([{ type: 'response.created', response: { id: 'resp_3' } }, { type: 'response.output_text.delta', delta: '반쯤' }, { type: 'response.incomplete', response: { id: 'resp_3', status: 'incomplete' } }], /중간에 끊/);
+  assert.deepEqual(ids, []);
+});
+
+test('OpenAI 비스트리밍: status가 completed가 아니면 실패', async () => {
+  await withFetch([json({ ...msg('resp_I', '일부'), status: 'incomplete' })], async () => {
+    await assert.rejects(callLLM(oai(), { text: 'q' }, { session: sess({ onId: () => assert.fail('id 없음') }) }), /끝까지/);
+  });
+});
+
+// 실제 OpenAI 오류 문구 (2026-12-16, 실제 키)
+test('OpenAI: 모르는 이전 응답 id(400 previous_response_not_found)는 새 대화로 한 번 다시 보낸다', async () => {
+  const log = [];
+  const { sent, result } = await withFetch([
+    json({ error: { message: "Previous response with id 'resp_OLD' not found.", type: 'invalid_request_error', param: 'previous_response_id', code: 'previous_response_not_found' } }, 400),
+    json(msg('resp_NEW', '새 대화 답')),
+  ], () => callLLM(oai(), { system: 'SYS', text: '질문' }, { session: sess({ previousId: 'resp_OLD', onId: (i) => log.push(i), onReset: () => log.push('reset') }) }));
+  assert.equal(result, '새 대화 답');
+  assert.equal(sent[0].body.previous_response_id, 'resp_OLD');
+  assert.ok(!('previous_response_id' in sent[1].body));
+  assert.equal(sent[1].body.input, '[프로크리에이트 안내]\n\n질문');
+  assert.deepEqual(log, ['reset', 'resp_NEW']);
+});
+
+test('OpenAI: 크레딧 소진(429)은 다시 보내지 않고 안내하며 키는 가려진다', async () => {
+  const { sent } = await withFetch([json({ error: { message: 'You have no credits remaining. key sk-SECRET-123456789', type: 'insufficient_quota', code: 'credit_balance_exhausted' } }, 429)], async () => {
+    await assert.rejects(callLLM(oai(), { text: 'q' }, { session: sess({ previousId: 'resp_A' }) }), (e) => e.code === 'rate_limit' && !e.message.includes('sk-SECRET-123456789'));
+  });
+  assert.equal(sent.length, 1);
+});
+
+test('OpenAI: 세션 옵션이 없으면(그림 지시문·연결 테스트) 기존 chat/completions', async () => {
+  const { sent } = await withFetch([json({ choices: [{ message: { content: 'a' } }] })], () => callLLM(oai(), { text: 'q' }));
+  assert.match(sent[0].url, /\/chat\/completions$/);
+});
+
+// ---------- 보안 점검 반영 (OpenAI) ----------
+test('OpenAI: previous_response_not_found만 새 대화로 다시 보낸다. context_length_exceeded·이미지 오류(400)는 다시 보내지 않는다', async () => {
+  for (const [code, message] of [['context_length_exceeded', 'Input too long'], ['invalid_value', "Invalid 'input[0].content[0].image_url'."], [undefined, 'bad']]) {
+    const { sent } = await withFetch([json({ error: { message, type: 'invalid_request_error', code } }, 400)], async () => {
+      await assert.rejects(callLLM(oai(), { text: 'q' }, { session: sess({ previousId: 'resp_A', onReset: () => assert.fail('알리면 안 돼요') }) }));
+    });
+    assert.equal(sent.length, 1, String(code));
+  }
+});
+
+test('OpenAI 스트림 오류의 문자열 code도 분류한다 (한도·키·길이는 서버 장애가 아니다)', async () => {
+  for (const [code, want] of [['rate_limit_exceeded', 'rate_limit'], ['insufficient_quota', 'rate_limit'], ['invalid_api_key', 'auth'], ['context_length_exceeded', 'bad_request'], ['server_error', 'server']]) {
+    await withFetch([oEvents([{ type: 'response.created', response: { id: 'resp_x' } }, { type: 'error', code, message: 'm' }])], async () => {
+      await assert.rejects(callLLM(oai(), { text: 'q' }, { onDelta: () => {}, session: sess() }), (e) => e.code === want, code);
+    });
+  }
+});
+
+test('OpenAI response.failed의 메시지에서도 키는 가려진다', async () => {
+  await withFetch([oEvents([{ type: 'response.failed', response: { id: 'resp_f', status: 'failed', error: { message: 'bad key sk-SECRET-123456789', code: 'server_error' } } }])], async () => {
+    await assert.rejects(callLLM(oai(), { text: 'q' }, { onDelta: () => {}, session: sess() }), (e) => !e.message.includes('sk-SECRET-123456789') && e.message.includes('***'));
+  });
+});
+
+test('OpenAI: 생각 요약·거절(refusal)만 오는 스트림은 화면에 새지 않고 "빈 답장"으로 끝난다', async () => {
+  const seen = [];
+  await withFetch([oEvents([
+    { type: 'response.created', response: { id: 'resp_r' } },
+    { type: 'response.reasoning_summary_text.delta', delta: '속마음' },
+    { type: 'response.refusal.delta', delta: '거절 문구' },
+    { type: 'response.completed', response: { id: 'resp_r', status: 'completed' } },
+  ])], async () => {
+    await assert.rejects(callLLM(oai(), { text: 'q' }, { onDelta: (t) => seen.push(t), session: sess() }), (e) => e.code === 'empty');
+  });
+  assert.deepEqual(seen, []);
 });

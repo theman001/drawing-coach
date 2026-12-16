@@ -76,7 +76,7 @@ test('색 상자(적용 규칙·일관성 체크)와 "다음에 고칠 것" 띠�
   page.on('pageerror', (e) => errors.push(e.message));
   const boxes = '## 핵심 규칙 <img src=x onerror="window.__xss=11">\n- <script>window.__xss=12</script>\n\n## 흔한 실수 <svg onload="window.__xss=13">\n- [링크](javascript:window.__xss=14)';
   const fix = '선 정리가 깔끔해요.\n\n다음에 고칠 것: <img src=z onerror="window.__xss=15"> 외곽선';
-  await mockLLM(page, (body) => (/모작/.test(promptOf(body)) ? fix : boxes));
+  await mockLLM(page, (body) => (/모작이야/.test(promptOf(body)) ? fix : boxes));
   await addConnection(page);
   const id = await createProject(page, '색 상자 XSS');
   await uploadRefs(page, id, 1);

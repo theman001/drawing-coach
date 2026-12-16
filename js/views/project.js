@@ -1,7 +1,7 @@
 import { byProject, del, delMany, get, getAll, getMeta, put, resolveConnection } from '../db.js';
 import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
-import { callLLM, canSession, generateImage } from '../llm.js';
+import { callLLM, canSession, generateImage, SESSION_KEEP } from '../llm.js';
 import { md } from '../markdown.js';
 import { buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
@@ -457,6 +457,9 @@ export async function projectView([id, stepStr], ctx) {
         toast('새 대화로 시작할게요. 다음 요청부터 처음부터 이어 가요.', 'success');
         ctx.refresh();
       } }, '새 대화로 시작'));
+  // 기존 연결도 이제 서버에 대화가 저장되니, 첫 요청 전에도 항상 알린다 (설정 폼을 안 열어 본 사용자도 보게)
+  const keep = canSession(curConn) && SESSION_KEEP[curConn.provider];
+  const keepNote = keep && h('p', { class: 'session-keep small muted' }, `코치와의 대화는 ${keep[0]} 서버에 ${keep[1]} 저장돼요.`);
   const connSelect = h('select', { id: 'project-connection', 'aria-label': '이 프로젝트에서 쓸 AI 연결' },
     h('option', { value: '' }, `기본 연결${conns.find((c) => c.id === defaultId) ? ` (${conns.find((c) => c.id === defaultId).name})` : ''}`),
     conns.map((c) => h('option', { value: c.id }, `${c.name} · ${c.model}`)));
@@ -510,7 +513,7 @@ export async function projectView([id, stepStr], ctx) {
       conns.length
         ? h('div', { class: 'conn-box' },
           h('label', { class: 'conn-pick' }, h('span', { class: 'muted small' }, 'AI 코치'), connSelect),
-          chatNote)
+          keepNote, chatNote)
         : h('a', { href: '#/settings', class: 'btn small' }, 'AI 코치 연결하기')),
     h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, stepper),
     h('div', { class: 'step-layout' },

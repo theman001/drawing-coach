@@ -1,6 +1,7 @@
 import { addConnection, countRows, createProject, makeImages, mockLLM, promptOf, systemOf, expect, test } from './helpers.mjs';
 
-const imageParts = (body) => (Array.isArray(body.messages.at(-1).content) ? body.messages.at(-1).content.filter((p) => p.type === 'image_url') : []);
+// 이미지 조각: chat/completions(image_url) · OpenAI Responses(input_image) 어느 쪽이든
+const imageParts = (body) => { const c = body.messages?.at(-1).content ?? body.input?.[0]?.content; return Array.isArray(c) ? c.filter((p) => p.type === 'image_url' || p.type === 'input_image') : []; };
 const pill = (page, n) => page.locator('.step-pill').nth(n - 1);
 
 test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률', async ({ page }) => {

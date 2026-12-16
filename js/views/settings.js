@@ -1,6 +1,6 @@
 import { del, getAll, getMeta, put, setMeta } from '../db.js';
 import { icon } from '../icons.js';
-import { okBaseUrl, PROVIDERS, providerOf, testConnection } from '../llm.js';
+import { okBaseUrl, PROVIDERS, providerOf, SESSION_KEEP, testConnection } from '../llm.js';
 import { h, section, toast, uid } from '../ui.js';
 
 export const maskKey = (k) => (!k ? '(없음)' : k.length <= 8 ? '••••••••' : `${k.slice(0, 3)}••••${k.slice(-4)}`);
@@ -109,12 +109,16 @@ export async function settingsView(_, ctx) {
     select.replaceChildren(...[...new Set([...list, saved].filter(Boolean))].map((m) => h('option', { value: m }, m)));
     select.value = saved || list[0];
   };
-  // Gemini는 프로젝트마다 대화 하나를 Google 서버에 두고 이어 간다 (Interactions API). 선택이 아니라서 끄는 칸은 없고, 알리기만 한다.
-  const sessionHint = h('p', { class: 'hint session-hint' },
-    'Gemini는 프로젝트마다 코치와의 대화를 Google 서버에 두고 이어 가요. Procreate 안내를 첫 대화에 한 번만 보내고, 이전 피드백을 이어서 봐요. ' +
-    '대신 대화 내용과 코치에게 보낸 그림이 Google 서버에 유료 키는 55일, 무료 키는 1일 동안 저장돼요. 이 앱에서는 지울 수 없고(Google AI Studio의 로그 화면에서 지워요), ' +
-    '"새 대화로 시작"을 눌러도 이전 대화는 만료될 때까지 남아요. 그림 지시문과 연결 테스트는 저장하지 않아요.');
-  const syncSession = () => { sessionHint.hidden = f.provider.value !== 'gemini'; };
+  // Gemini·OpenAI는 프로젝트마다 대화 하나를 그 플랫폼 서버에 두고 이어 간다. 선택이 아니라서 끄는 칸은 없고, 알리기만 한다.
+  const sessionHint = h('p', { class: 'hint session-hint' });
+  const syncSession = () => {
+    const k = SESSION_KEEP[f.provider.value];
+    sessionHint.hidden = !k;
+    if (k) sessionHint.textContent =
+      `${PROVIDERS[f.provider.value].label.replace(/ \(.*/, '')}는 프로젝트마다 코치와의 대화를 ${k[0]} 서버에 두고 이어 가요. Procreate 안내를 첫 대화에 한 번만 보내고, 이전 피드백을 이어서 봐요. ` +
+      `대신 대화 내용과 코치에게 보낸 그림이 ${k[0]} 서버에 ${k[1]} 동안 저장돼요. 이 앱에서는 지울 수 없고(${k[2]}), ` +
+      '스타일 시트와 메모도 대화에 들어가요. "새 대화로 시작"을 눌러도 이전 대화는 만료될 때까지 남아요. 그림 지시문과 연결 테스트는 대화로 저장하지 않고 따로 보내요.';
+  };
   let prev = f.provider.value;
   /** Refill both model lists for the chosen platform. `conn`: the connection being edited, else follow the platform. */
   const applyProvider = (conn) => {

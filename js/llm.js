@@ -3,8 +3,10 @@
 // onDelta(textSoFar) turns on streaming (SSE). Formats checked against the official docs on 2026-12-15:
 //   OpenAI-compatible  body stream:true → data: chat.completion.chunk (choices[0].delta.content) … data: [DONE]
 //   Gemini             :streamGenerateContent?alt=sse → each data: is a GenerateContentResponse chunk
-//   Gemini "interactions" (opt-in, connection.session) POST {base}/interactions, checked 2026-12-16: server keeps the chat,
-//                      previous_interaction_id continues it, SSE events step.delta {delta:{type:'text',text}} + interaction.completed
+//   Gemini "interactions" POST {base}/interactions, checked live 2026-12-16: server keeps the chat, previous_interaction_id
+//                      continues it, SSE events step.delta {delta:{type:'text',text}} + interaction.completed
+//   OpenAI "responses"  POST {base}/responses, docs 2026-12-16 (request fields and error texts checked with a real key, the
+//                      success body and SSE not: no credits): previous_response_id, SSE response.output_text.delta + response.completed
 // Model IDs checked against each platform's official model docs on 2026-12-15.
 // models = reasoning models the coach talks to (all take image input), imageModels = image generation
 // models. The first of each list is the default.
@@ -86,6 +88,21 @@ BUILD.interactions = ({ base, cfg, system, text, imgs, stream, previousId }) => 
   },
 });
 
+BUILD.responses = ({ base, cfg, system, text, imgs, stream, previousId }) => ({
+  url: `${base}/responses`,
+  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+  body: {
+    model: cfg.model,
+    ...(system ? { instructions: system } : {}), // applies to this request only, so it goes out every turn
+    input: imgs.length
+      ? [{ role: 'user', content: [{ type: 'input_text', text }, ...imgs.map((i) => ({ type: 'input_image', image_url: `data:${i.mime};base64,${i.data}` }))] }]
+      : text,
+    ...(previousId ? { previous_response_id: previousId } : {}),
+    store: true,
+    ...(stream ? { stream: true } : {}),
+  },
+});
+
 const PARSE = {
   openai: (j) => {
     const c = j?.choices?.[0]?.message?.content;
@@ -101,10 +118,14 @@ PARSE.interactions = (j) => {
   return parts.filter((c) => c?.type === 'text').map((c) => c.text || '').join('') || (typeof j?.output_text === 'string' ? j.output_text : '');
 };
 
+PARSE.responses = (j) => (j?.output || []).filter((o) => o?.type === 'message').flatMap((o) => o.content || [])
+  .filter((c) => c?.type === 'output_text').map((c) => c.text || '').join(''); // reasoning items and refusals are not answer text
+
 /** Text piece carried by one parsed SSE `data:` JSON. */
 const DELTA = {
   openai: (j) => j?.choices?.[0]?.delta?.content,
   gemini: PARSE.gemini, // every chunk is a whole GenerateContentResponse
+  responses: (j) => (j?.type === 'response.output_text.delta' && typeof j.delta === 'string' ? j.delta : ''),
   interactions: (j) => (j?.event_type === 'step.delta' && j.delta?.type === 'text' ? j.delta.text : ''), // thought deltas are not text
 };
 
@@ -151,7 +172,9 @@ const redact = (s, key) => (key && key.length > 3 ? String(s).split(key).join('*
 // Errors sent inside a 200 stream: { error: { code?, type?, message } }. Some servers name the kind in
 // `type` instead of a numeric `code`.
 const STREAM_STATUS = { invalid_request_error: 400, authentication_error: 401, permission_error: 403, not_found_error: 404, request_too_large: 413, rate_limit_error: 429, overloaded_error: 529 };
-const streamError = (j, cfg) => httpError(Number(j.error?.code) || STREAM_STATUS[j.error?.type] || 500, j, '', cfg);
+// OpenAI stream events carry a string code instead of an HTTP status
+const STREAM_CODE = { rate_limit_exceeded: 429, insufficient_quota: 429, invalid_api_key: 401, context_length_exceeded: 400, model_not_found: 404 };
+const streamError = (j, cfg) => httpError(Number(j.error?.code) || STREAM_CODE[j.error?.code] || STREAM_STATUS[j.error?.type] || 500, j, '', cfg);
 
 /** Read an SSE body, calling onDelta(textSoFar) after each network chunk that added text. */
 async function readSSE(res, format, cfg, onDelta, alive, peek) {
@@ -170,6 +193,9 @@ async function readSSE(res, format, cfg, onDelta, alive, peek) {
       let j;
       try { j = JSON.parse(data); } catch { continue; } // "[DONE]" and other non-JSON lines
       if (j?.error) throw streamError(j, cfg);
+      // OpenAI Responses: a top-level `error` event, or `response.failed` carrying response.error
+      if (j?.type === 'error' || j?.type === 'response.failed')
+        throw streamError({ error: { message: j.message || j.response?.error?.message, code: j.code || j.response?.error?.code } }, cfg);
       peek?.(j);
       out += DELTA[format](j) || '';
     }
@@ -181,6 +207,12 @@ async function readSSE(res, format, cfg, onDelta, alive, peek) {
 }
 
 function httpError(status, json, raw, cfg) {
+  const err = httpErrorBase(status, json, raw, cfg);
+  err.apiCode = typeof json?.error?.code === 'string' ? json.error.code : ''; // the server's own error code, e.g. previous_response_not_found
+  return err;
+}
+
+function httpErrorBase(status, json, raw, cfg) {
   let detail = json?.error?.message || (typeof json?.error === 'string' ? json.error : '') || json?.message || raw || '';
   detail = redact(detail, cfg.apiKey).replace(/\s+/g, ' ').trim().slice(0, 200);
   const tail = detail ? `\n(서버 메시지: ${detail})` : '';
@@ -251,8 +283,17 @@ function checkConn(cfg, prov, model, modelMsg) {
 
 const baseOf = (cfg, prov) => (cfg.baseUrl || prov.base).trim().replace(/\/+$/, '');
 
-/** True when this connection keeps the coach chat on the platform's server (Gemini Interactions). Always on for Gemini. */
-export const canSession = (cfg) => providerOf(cfg?.provider)?.format === 'gemini';
+/** Where each platform keeps a project's chat and for how long: [name, how long, where the user can delete it]. */
+export const SESSION_KEEP = {
+  gemini: ['Google', '유료 키는 55일, 무료 키는 1일', 'Google AI Studio의 로그 화면에서 지워요'],
+  openai: ['OpenAI', '30일', 'OpenAI 대시보드의 로그에서 지워요'],
+};
+
+/** The server-side-chat API a connection uses, or null (xAI and others send every turn on its own). */
+const sessionFormat = (cfg) => (cfg?.provider === 'openai' ? 'responses' : providerOf(cfg?.provider)?.format === 'gemini' ? 'interactions' : null);
+
+/** True when this connection keeps the coach chat on the platform's server (Gemini Interactions, OpenAI Responses). Always on for those. */
+export const canSession = (cfg) => !!sessionFormat(cfg);
 
 /**
  * session (optional, only used when canSession): { previousId, preamble, onId(id), onReset() }
@@ -267,29 +308,30 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
 
   const imgs = await Promise.all(images.map(blobToPart));
   const stream = typeof onDelta === 'function';
-  const format = session && canSession(cfg) ? 'interactions' : prov.format;
+  const format = (session && sessionFormat(cfg)) || prov.format;
+  const chat = format === 'interactions' || format === 'responses'; // server-side state
 
   const run = async (previousId) => {
     let newId = '';
     let completed = false; // a stream that ends without interaction.completed was cut off
     const gotId = (id) => { if (typeof id === 'string' && /^\S{1,300}$/.test(id)) newId = id; };
-    const body = previousId || !session?.preamble || format !== 'interactions' ? text : `${session.preamble}\n\n${text}`;
+    const body = previousId || !session?.preamble || !chat ? text : `${session.preamble}\n\n${text}`;
     const req = BUILD[format]({ base: baseOf(cfg, prov), cfg, system, text: body, imgs, stream, previousId });
     const out = await send(cfg, req, timeoutMs, async (res, alive) => {
       if (stream && res.ok && !/json/i.test(res.headers.get('content-type') || ''))
         return readSSE(res, format, cfg, onDelta, alive, (j) => {
-          gotId(j?.interaction?.id);
-          if (j?.event_type === 'interaction.completed') completed = true;
+          gotId(j?.interaction?.id || j?.response?.id);
+          if (j?.event_type === 'interaction.completed' || j?.type === 'response.completed') completed = true;
         });
       // not streaming, an HTTP error, or a server that ignored stream:true
       const j = await readJson(res, cfg);
       gotId(j?.id);
       completed = !j?.status || j.status === 'completed';
-      if (format === 'interactions' && !completed)
+      if (chat && !completed)
         throw new LLMError('AI가 답장을 끝까지 쓰지 못했어요. 다시 시도해 주세요.', 'incomplete');
       return PARSE[format](j);
     });
-    if (format === 'interactions' && stream && !completed && String(out || '').trim())
+    if (chat && stream && !completed && String(out || '').trim())
       throw new LLMError('답장이 중간에 끊겼어요. 다시 시도해 주세요.', 'incomplete');
     const reply = String(out || '').trim();
     if (reply.length > MAX_REPLY)
@@ -299,19 +341,21 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
   };
 
   let r;
-  const previousId = format === 'interactions' ? session.previousId || '' : '';
+  const previousId = chat ? session.previousId || '' : '';
   try {
     r = await run(previousId);
   } catch (e) {
-    // Google answers an unknown id with 400 "Request contains an invalid argument." and a deleted/expired one with
+    // OpenAI answers an unknown id with 400 previous_response_not_found. Google answers an unknown id with 400 "Request contains an invalid argument." and a deleted/expired one with
     // 404 "Requested entity was not found." (checked live 2026-12-16): neither names the interaction, so any 404/400
     // on a continued chat gets one fresh start. If that fails too, its error is what the user sees (the cause was
     // not the old id) and the saved chat stays. Key problems (401/403), limits and outages are never retried.
-    if (!previousId || !['not_found', 'bad_request'].includes(e.code)) throw e;
+    // OpenAI names the cause (previous_response_not_found); a 400 context_length_exceeded or a bad image must not drop the chat.
+    const lost = format === 'responses' ? e.apiCode === 'previous_response_not_found' : ['not_found', 'bad_request'].includes(e.code);
+    if (!previousId || !lost) throw e;
     r = await run('');
     session.onReset?.();
   }
-  if (format === 'interactions' && r.newId) session.onId?.(r.newId);
+  if (chat && r.newId) session.onId?.(r.newId);
   return r.reply;
 }
 
