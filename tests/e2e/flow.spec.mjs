@@ -68,7 +68,7 @@ test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률',
   expect(sys3).toContain('굵은 외곽선, 파스텔 톤');
   expect(promptOf(calls.at(-1).body)).toContain('눈 각도가 어려웠어요');
   expect(imageParts(calls.at(-1).body)).toHaveLength(2);
-  await expect(page.locator('.criteria')).toContainText('1 / 5'); // 권장 5장 중 1장
+  await expect(page.locator('.criteria')).toContainText('0 / 3'); // 가짜 코치의 모작 점수는 6점이라 7점 이상 0장
   await page.check('#step-done');
   await expect(pill(page, 3)).toHaveClass(/done/);
 

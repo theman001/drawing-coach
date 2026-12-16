@@ -36,6 +36,7 @@ export async function projectView([id, stepStr], ctx) {
   const copyScored = ofKind('copyFeedback').filter((r) => Number.isFinite(r.meta?.score)); // 모작 피드백의 점수 (옛 기록엔 없다)
   const stats = {
     copyCount: ofKind('copyFeedback').length,
+    copyHigh: copyScored.filter((r) => r.meta.score >= 7).length,
     drillAssignCount: ofKind('drillAssign').length,
     drillCheckCount: ofKind('drillCheck').length,
     highScores: scored.filter((r) => r.meta.score >= 7).length,

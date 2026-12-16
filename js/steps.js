@@ -62,9 +62,9 @@ export const STEPS = [
     n: 3, key: 'copy', title: '모작', short: '원본과 차이 채점', sheet: 'styleSheet',
     goal: '원본을 따라 그리며 규칙을 손에 익혀요.',
     todo: ['원본 1장을 고르고, 내 모작을 올려요.', '헷갈렸던 점은 메모로 남겨요. (선택)', '코치가 짚어 준 "다음에 고칠 것"을 다음 모작에 적용해요.'],
-    criteria: '직접 완료 표시 (권장: 모작 5장 이상)',
-    recommend: (s) => `모작 피드백 ${s.copyCount}장 / 권장 5장`,
-    meter: (s) => [s.copyCount, 5],
+    criteria: '직접 완료 표시 (권장: 7점 이상 3장)',
+    recommend: (s) => `7점 이상 ${s.copyHigh}장 / 권장 3장 (모작 피드백 ${s.copyCount}장)`,
+    meter: (s) => [s.copyHigh, 3],
     role: '이번 단계는 모작 피드백이야. 스타일 시트를 기준으로 원본과 모작을 비교해.',
   },
   {
