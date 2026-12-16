@@ -171,9 +171,9 @@ AI 요청마다 아래를 순서대로 이어 붙인다(`buildSystemPrompt`).
 **연습 그림 지시문용 시스템 프롬프트**(`buildImageBriefPrompt`)는 위와 별개다. 코치 원칙("그림을 생성하지 않는다")을 넣지 않고, `IMAGE_BRIEF_RULES`(따라 그릴 연습 재료의 영어 지시문 120단어 이내, 스타일 시트 규칙 반영) + 학습 목표 + 그림체 설명 + **스타일 시트** + 이번 단계로 이루어진다.
 
 ### 0.7-1 화면 모드 (라이트·다크)
-- 헤더의 버튼이 **시스템 설정(기본) → 라이트 → 다크 → 시스템** 순으로 돌린다. 시스템이면 저장값을 지우고 `prefers-color-scheme`을 따른다.
-- 고른 값(`light`/`dark`)은 `localStorage['drawing-coach-theme']`(작은 문자열)에 두고, `js/theme-init.js`(head의 일반 스크립트)가 첫 그림 전에 `html[data-theme]`로 건다(깜빡임 방지). 버튼과 저장은 `js/app.js`.
-- `css/tokens.css`의 다크 값은 두 군데(시스템 다크 `:root:not([data-theme="light"])`, 직접 고른 다크 `:root[data-theme="dark"]`)에 같은 값으로 있고, 단위 테스트가 같은지 검사한다. 주소창 색(`theme-color`)도 고른 모드에 맞춘다. 성장 기록 다운로드 파일은 시스템 설정을 따른다.
+- **처음 열었을 때 적용된 모드가 기본값**이다(시스템 `prefers-color-scheme`이 정한다). 헤더의 버튼은 **라이트 ↔ 다크**만 바꾸고("시스템 설정" 선택지는 없다), 지금 모드의 아이콘·이름(해/달, 라이트/다크)을 보여 준다. 고르기 전에 시스템 설정이 바뀌면 화면과 버튼 표시가 따라가고, 한 번 누른 뒤에는 고른 모드가 우선한다.
+- 누른 뒤의 값(`light`/`dark`)은 `localStorage['drawing-coach-theme']`(작은 문자열)에 두고, `js/theme-init.js`(head의 일반 스크립트)가 첫 그림 전에 `html[data-theme]`로 건다(깜빡임 방지). 버튼과 저장은 `js/app.js`.
+- `css/tokens.css`의 다크 값은 두 군데(시스템 다크 `:root:not([data-theme="light"])`, 직접 고른 다크 `:root[data-theme="dark"]`)에 같은 값으로 있고, 단위 테스트가 같은지 검사한다. 주소창 색(`theme-color`)도 고른 모드에 맞춘다. 성장 기록 다운로드 파일은 열어 보는 기기의 시스템 설정을 따른다.
 
 ### 0.8 오프라인(PWA)
 - 서비스 워커가 앱 셸 파일(HTML, CSS, JS, 아이콘, 매니페스트)을 미리 캐시한다.

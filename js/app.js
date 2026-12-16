@@ -60,28 +60,27 @@ async function render({ keepScroll = false } = {}) {
   else { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
 }
 
-// 화면 모드 버튼: 시스템(기본) → 라이트 → 다크 → 시스템. 시스템이면 저장값을 지우고 시스템 설정을 따른다.
-const MODES = [['system', '시스템 설정', 'monitor'], ['light', '라이트', 'sun'], ['dark', '다크', 'moon']];
+// 화면 모드 버튼: 라이트 ↔ 다크. 처음엔 시스템 설정이 정한 모드로 열리고, 버튼을 누르면 반대 모드로 바꿔 저장한다.
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const themeBtn = document.getElementById('theme-toggle');
+const currentTheme = () => document.documentElement.dataset.theme || (darkQuery.matches ? 'dark' : 'light');
 function showTheme() {
-  const cur = document.documentElement.dataset.theme || 'system';
-  const [, label, ic] = MODES.find(([m]) => m === cur);
-  const next = MODES[(MODES.findIndex(([m]) => m === cur) + 1) % MODES.length][1];
+  const cur = currentTheme();
+  const [label, other, ic] = cur === 'dark' ? ['다크', '라이트', 'moon'] : ['라이트', '다크', 'sun'];
   themeBtn.replaceChildren(icon(ic, { size: 18 }), h('span', { class: 'theme-label' }, label));
-  themeBtn.title = `화면 모드: ${label} (누르면 ${next})`;
-  themeBtn.setAttribute('aria-label', `화면 모드: ${label}. 누르면 ${next}로 바뀌어요`);
-  // 주소창 색은 시스템을 따르다가, 직접 고르면 그 모드 색으로 고정한다
-  document.querySelectorAll('meta[name=theme-color]').forEach((m) => {
-    m.content = cur === 'system' ? (m.media?.includes('dark') ? '#191c22' : '#ffffff') : cur === 'dark' ? '#191c22' : '#ffffff';
-  });
+  themeBtn.title = `화면 모드: ${label} (누르면 ${other})`;
+  themeBtn.setAttribute('aria-label', `화면 모드: ${label}. 누르면 ${other}로 바뀌어요`);
+  // 직접 고른 뒤엔 주소창 색도 그 모드로 맞춘다 (고르기 전엔 HTML의 시스템 기준 값 그대로)
+  if (document.documentElement.dataset.theme)
+    document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = cur === 'dark' ? '#191c22' : '#ffffff'; });
 }
 themeBtn.addEventListener('click', () => {
-  const cur = document.documentElement.dataset.theme || 'system';
-  const [next] = MODES[(MODES.findIndex(([m]) => m === cur) + 1) % MODES.length];
-  if (next === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = next;
-  try { next === 'system' ? localStorage.removeItem('drawing-coach-theme') : localStorage.setItem('drawing-coach-theme', next); } catch { /* 저장 못 해도 이번 방문엔 적용된다 */ }
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('drawing-coach-theme', next); } catch { /* 저장 못 해도 이번 방문엔 적용된다 */ }
   showTheme();
 });
+darkQuery.addEventListener('change', showTheme); // 고르기 전에 시스템 설정이 바뀌면 버튼 표시도 따라간다
 showTheme();
 
 initLightbox();
