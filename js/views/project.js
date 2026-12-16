@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP } from '../llm.js';
 import { md } from '../markdown.js';
-import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepOf } from '../steps.js';
+import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, MIN_ORIGINALS, parseBriefs, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { firstOpenStep, nextFix } from './projects.js';
 
@@ -11,6 +11,8 @@ import { firstOpenStep, nextFix } from './projects.js';
 const toward = (w) => { const k = (w.charCodeAt(w.length - 1) - 0xac00) % 28; return k && k !== 8 ? '으로' : '로'; };
 const byNewest = (a, b) => b.createdAt - a.createdAt;
 const byOldest = (a, b) => a.createdAt - b.createdAt;
+
+const filling = new Set(); // 레퍼런스 보충이 돌고 있는 프로젝트 id
 
 export async function projectView([id, stepStr], ctx) {
   const project = await get('projects', id);
@@ -30,6 +32,8 @@ export async function projectView([id, stepStr], ctx) {
   ]);
   const imgById = new Map(images.map((i) => [i.id, i]));
   const refs = images.filter((i) => i.kind === 'ref').sort(byOldest);
+  const fills = images.filter((i) => i.kind === 'gen' && i.fill).sort(byOldest); // AI가 채운 모작 원본 (레퍼런스 보충)
+  const originals = [...refs, ...fills]; // 3단계에서 고를 수 있는 원본
   const recs = records.sort(byNewest);
   const ofKind = (k) => recs.filter((r) => r.kind === k);
   const scored = ofKind('varyScore').filter((r) => Number.isFinite(r.meta?.score));
@@ -169,9 +173,9 @@ export async function projectView([id, stepStr], ctx) {
     h('p', { class: 'hint warn' }, '아직 스타일 시트가 없어서 코치가 기준 없이 봐요. ', h('a', { href: `#/project/${id}/2` }, '2단계에서 저장'), '하는 걸 추천해요.');
 
   /** Selectable reference tiles (checkbox or radio). */
-  function refChooser({ type, name, max = 0, preselect = 1 }) {
+  function refChooser({ type, name, max = 0, preselect = 1, list = refs }) {
     const box = h('div', { class: 'thumbs choose', role: type === 'radio' ? 'radiogroup' : 'group' });
-    refs.forEach((img, i) => {
+    list.forEach((img, i) => {
       const input = h('input', { type, name, value: img.id, class: 'visually-hidden', checked: i < preselect });
       input.addEventListener('change', () => {
         if (max && type === 'checkbox' && box.querySelectorAll('input:checked').length > max) {
@@ -179,9 +183,48 @@ export async function projectView([id, stepStr], ctx) {
           toast(`한 번에 최대 ${max}장까지 분석할 수 있어요.`, 'warn');
         }
       });
-      box.append(h('label', { class: 'choice' }, input, h('img', { class: 'thumb', src: imageUrl(img), alt: `레퍼런스 ${i + 1}` })));
+      box.append(h('label', { class: 'choice' }, input, h('img', { class: 'thumb', src: imageUrl(img), alt: `${img.fill ? 'AI 생성 원본' : '레퍼런스'} ${i + 1}` }), img.fill && h('span', { class: 'ai-tag' }, 'AI')));
     });
     return { el: box, selected: () => [...box.querySelectorAll('input:checked')].map((x) => imgById.get(x.value)) };
+  }
+
+  /**
+   * 레퍼런스 보충: 모작 원본이 MIN_ORIGINALS장보다 모자라면 스타일 시트의 그림체로 AI가 비슷한 그림을 만들어 채운다.
+   * 추론 모델이 서로 다른 지시문 N개를 쓰고, 이미지 모델이 한 장씩 그린다. 한 장 끝날 때마다 저장하니 중간에 실패해도 남는다.
+   * statusEl에 진행·오류를 적고, 하나라도 못 만들었으면 false.
+   */
+  async function fillMissing(statusEl) {
+    if (filling.has(id)) return false; // 이미 채우는 중(링크를 또 눌러도 호출이 두 배가 되지 않게)
+    const have = (await byProject('images', id)).filter((i) => i.kind === 'ref' || (i.kind === 'gen' && i.fill)).length; // 렌더 뒤에 바뀌었을 수 있어 DB에서 다시 센다
+    const need = MIN_ORIGINALS - have;
+    const fail = (...msg) => { statusEl.className = 'status error'; statusEl.replaceChildren(...msg); return false; };
+    if (need <= 0) return true;
+    if (!project.styleSheet?.trim()) return fail('스타일 시트가 있어야 비슷한 그림체로 만들 수 있어요. 먼저 2단계에서 저장해 주세요.');
+    const conn = await resolveConnection(project);
+    if (!conn) return fail('먼저 AI 코치를 연결해 주세요. ', h('a', { href: '#/settings' }, 'AI 코치 연결로 가기'));
+    if (!conn.imageModel) return fail('이 연결에는 이미지 생성 모델이 없어요. ', h('a', { href: '#/settings' }, '설정에서 골라 주세요'));
+    statusEl.className = 'status busy';
+    filling.add(id);
+    try {
+      statusEl.textContent = `모자란 ${need}장의 그림 지시문을 쓰는 중…`;
+      const briefs = parseBriefs(await callLLM(conn, { system: buildImageBriefPrompt(project, 3), text: PROMPTS.fillRefs({ count: need }) }), need);
+      if (!briefs.length) return fail('AI가 그림 지시문을 만들지 못했어요. 다시 시도해 주세요.');
+      for (const [i, brief] of briefs.entries()) {
+        statusEl.textContent = `비슷한 그림체로 그리는 중… (${i + 1}/${need})`;
+        const blob = await generateImage(conn, { prompt: brief });
+        const [row] = await saveImages([new File([blob], 'ai-fill', { type: blob.type })], { projectId: id, step: 3, kind: 'gen' });
+        await put('images', { ...row, fill: true });
+      }
+      await save();
+      toast(`원본 ${need}장을 AI가 채웠어요`, 'success');
+      statusEl.className = 'status';
+      statusEl.textContent = '';
+      return true;
+    } catch (e) {
+      return fail(`${e.message}\n(만든 그림은 남겨 뒀어요. 3단계에서 다시 채울 수 있어요.)`);
+    } finally {
+      filling.delete(id);
+    }
   }
 
   // ---------- work areas ----------
@@ -244,6 +287,14 @@ export async function projectView([id, stepStr], ctx) {
             runAI({ kind: 'dissect', text: PROMPTS.dissect({ count: picked.length }), existing: picked });
           })),
           status),
+        (refs.length < MIN_ORIGINALS || project.fillRefs) && section('레퍼런스 보충 (선택)',
+          h('p', { class: 'muted' }, `모작은 원본이 ${MIN_ORIGINALS}장 이상이면 좋아요. 지금 레퍼런스는 ${refs.length}장이에요. 켜 두면 3단계로 넘어갈 때 모자란 만큼 AI가 이 스타일 시트의 그림체로 비슷한 그림을 만들어 채워요. 이미지 모델 요금이 들고, 만든 그림에는 "AI" 표시가 붙어요.`),
+          h('label', { class: 'check' },
+            h('input', { type: 'checkbox', id: 'fill-refs', checked: !!project.fillRefs, onchange: async (e) => {
+              await save({ fillRefs: e.target.checked });
+              toast(e.target.checked ? '켰어요. 3단계로 넘어갈 때 모자란 원본을 채워요.' : '껐어요.', 'success');
+            } }),
+            h('span', {}, '3단계로 넘어갈 때 모자란 원본을 AI로 채우기'))),
         section('스타일 시트',
           h('p', { class: 'muted' }, '3~5단계에서 코치가 기준으로 쓰는 규칙표예요. 내 눈으로 검토하고 다듬어 주세요.'),
           sheet,
@@ -256,11 +307,31 @@ export async function projectView([id, stepStr], ctx) {
     },
 
     copy() {
-      if (!refs.length) return [section('모작', needRefs())];
-      const chooser = refChooser({ type: 'radio', name: 'copy-original' });
+      if (!originals.length) return [section('모작', needRefs())];
+      const chooser = refChooser({ type: 'radio', name: 'copy-original', list: originals });
+      const fillStatus = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
+      const missing = MIN_ORIGINALS - originals.length;
+      const fillBox = (missing > 0 && project.fillRefs) || fills.length ? section('모작 원본 채우기',
+        missing > 0
+          ? h('p', { class: 'muted' }, `원본이 ${originals.length}장이에요. 모작은 ${MIN_ORIGINALS}장 이상을 권장해요.`)
+          : h('p', { class: 'muted' }, `원본 ${originals.length}장이 모였어요.`),
+        fills.length > 0 && h('div', { class: 'thumbs' }, fills.map((img, i) => h('figure', { class: 'thumb-wrap' },
+          thumb(img, `AI 생성 원본 ${i + 1}`),
+          h('span', { class: 'ai-tag' }, 'AI'),
+          h('button', { type: 'button', class: 'icon-btn', 'aria-label': `AI 생성 원본 ${i + 1} 삭제`, onclick: async () => {
+            if (!confirm('이 AI 생성 원본을 지울까요?')) return;
+            await del('images', img.id);
+            await save();
+            ctx.refresh();
+          } }, icon('close', { size: 16 }))))),
+        missing > 0 && project.fillRefs && h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ai-btn', onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          if (await fillMissing(fillStatus)) ctx.refresh(); else e.currentTarget.disabled = false;
+        } }, `AI로 ${missing}장 채우기`)),
+        fillStatus) : null;
       const picker = filePicker({ multiple: false, label: '내 모작을 고르거나 끌어다 놓으세요' });
       const memo = memoBox('copy-memo');
-      return [section('모작 피드백 받기',
+      return [fillBox, section('모작 피드백 받기',
         sheetWarning(),
         h('div', { class: 'pair' },
           h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '① 원본 고르기')), chooser.el),
@@ -352,6 +423,9 @@ export async function projectView([id, stepStr], ctx) {
       const picker = filePicker({ max: 4, label: '내 시트로 그린 새 그림 2~4장을 고르거나 끌어다 놓으세요' });
       const memo = memoBox('own-memo');
       return [
+        section('성장 기록',
+          h('p', { class: 'muted' }, '1단계 레퍼런스부터 내 모작·드릴·변주·일관성 체크까지, 그림과 코치 피드백을 한 문서로 모아 보여 줘요. 레퍼런스·AI 생성·내 그림은 영역이 나뉘어 있고, HTML 파일로 내려받을 수 있어요.'),
+          h('div', { class: 'row' }, h('a', { class: `btn${project.done[6] ? ' primary' : ''}`, href: `#/project/${id}/report` }, '성장 기록 보기'))),
         section('내 스타일 시트 v1',
           sheet,
           h('div', { class: 'row' },
@@ -518,7 +592,15 @@ export async function projectView([id, stepStr], ctx) {
   const next = stepOf(n + 1);
   const nav = h('nav', { class: 'step-nav', 'aria-label': '단계 이동' },
     prev ? h('a', { class: 'btn ghost', href: `#/project/${id}/${prev.n}` }, icon('arrow-left', { size: 18 }), `${prev.n}단계 ${prev.title}`) : h('span'),
-    next ? h('a', { class: 'btn primary', href: `#/project/${id}/${next.n}` }, `${next.n}단계 ${next.title}${toward(next.title)}`, icon('arrow-right', { size: 18 })) : h('a', { class: 'btn dark', href: '#/projects' }, '작업대로 돌아가기'));
+    next ? h('a', { class: 'btn primary', href: `#/project/${id}/${next.n}`, onclick: n === 2 ? async (e) => {
+      // 2→3: 레퍼런스 보충이 켜져 있고 원본이 모자라면 먼저 채운다. 못 채워도 넘어간다(3단계에 다시 채우는 버튼이 있다).
+      if (!project.fillRefs || originals.length >= MIN_ORIGINALS) return;
+      e.preventDefault();
+      if (filling.has(id)) return; // 채우는 중이면 두 번째 클릭은 무시
+      const ok = await fillMissing(status);
+      if (!ok) toast('원본을 다 채우지 못했어요. 3단계에서 다시 채울 수 있어요.', 'warn');
+      location.hash = `#/project/${id}/3`;
+    } : undefined }, `${next.n}단계 ${next.title}${toward(next.title)}`, icon('arrow-right', { size: 18 })) : h('div', { class: 'row' }, project.done[6] && h('a', { class: 'btn primary', href: `#/project/${id}/report` }, '성장 기록 보기'), h('a', { class: project.done[6] ? 'btn' : 'btn dark', href: '#/projects' }, '작업대로 돌아가기')));
 
   view.append(
     h('div', { class: 'project-bar' },
@@ -530,7 +612,7 @@ export async function projectView([id, stepStr], ctx) {
         : h('a', { href: '#/settings', class: 'btn small' }, 'AI 코치 연결하기')),
     h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, stepper),
     h('div', { class: 'step-layout' },
-      h('div', { class: 'step-main' }, ...WORK[step.key](), records_),
+      h('div', { class: 'step-main' }, ...WORK[step.key]().filter(Boolean), records_),
       h('aside', { class: 'step-aside' }, coachNote)),
     nav);
   return view;

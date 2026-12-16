@@ -6,11 +6,13 @@ import { settingsView } from './views/settings.js';
 import { projectsView } from './views/projects.js';
 import { projectView } from './views/project.js';
 import { dataView } from './views/data.js';
+import { reportView } from './views/report.js';
 
 const ROUTES = [
   [/^(?:#\/?)?$/, homeView, 'home', '홈'],
   [/^#\/settings$/, settingsView, 'settings', 'AI 코치 연결'],
   [/^#\/projects$/, projectsView, 'projects', '작업대'],
+  [/^#\/project\/([\w-]+)\/report$/, reportView, 'projects', '성장 기록'],
   [/^#\/project\/([\w-]+)(?:\/(\d+))?$/, projectView, 'projects', '작업대'],
   [/^#\/data$/, dataView, 'data', '데이터'],
 ];

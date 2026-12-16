@@ -206,6 +206,11 @@ ${focus?.trim()
   practiceImage5: ({ subject, rules }) => `이 그림체로 "${subject}"을(를) 그리려고 해. 내가 따라 그릴 소재 그림 한 장의 이미지 지시문을 써 줘.${rules ? `\n참고한 적용 규칙:\n${rules}\n` : ''}
 이 대상의 형태와 자세를 파악하기 쉽게, 스타일 시트의 그림체로 보여 줘.`,
 
+  fillRefs: ({ count }) => `모작 원본이 ${count}장 모자라. 이 그림체를 대표하는 서로 다른 레퍼런스 그림 ${count}장의 이미지 지시문을 써 줘.
+- 한 줄에 하나씩 "1. …" 형식의 번호 목록으로만 써. 다른 말은 쓰지 마.
+- 소재·자세·구도를 서로 다르게 하고, 스타일 시트의 규칙(선, 비율, 명암, 색, 질감)은 모두 똑같이 지키게 써.
+- 줄마다 영어 평문으로 80단어 이내. 글자나 로고, 여러 컷은 넣지 마.`,
+
   ownCheck: ({ count, memo }) => `첨부한 ${count}장은 내 스타일 시트로 새로 그린 그림들이야.${memoLine(memo)}
 내 시트를 기준으로 그림들 사이의 일관성을 체크해 줘. 아래 세 제목을 그대로 써:
 ## 흔들리는 항목
@@ -215,6 +220,15 @@ ${focus?.trim()
 };
 
 /** Record kinds that count as "feedback" for the drill step. */
+/** 3단계 모작 원본 최소 장수. 모자라면 2단계에서 켠 "레퍼런스 보충"이 AI로 채운다. */
+export const MIN_ORIGINALS = 5;
+
+/** `fillRefs` 답장에서 번호 목록 줄을 count개 뽑는다. 번호 줄이 모자라면 돌려 쓰고, 하나도 없으면 빈 배열(거절·오류 문구가 이미지 프롬프트가 되지 않게). */
+export function parseBriefs(text, count) {
+  const found = [...String(text).matchAll(/^\s*\d+[.)]\s*(.+)$/gm)].map((m) => m[1].trim()).filter(Boolean);
+  return found.length ? Array.from({ length: count }, (_, i) => found[i % found.length].slice(0, 1500)) : [];
+}
+
 export const FEEDBACK_KINDS = ['copyFeedback', 'drillCheck', 'varyScore', 'ownCheck'];
 
 export const KIND_LABEL = {

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
+import { buildHistory, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -225,4 +225,23 @@ test('buildHistory: 남이 준 기록(백업)을 못 믿는다 — 위조 제목
   assert.equal(t.split('</이전기록>').length, 2); // 닫는 태그는 우리 것 하나뿐
   assert.ok(!/^### |^이제부터/m.test(t));
   assert.equal(buildHistory([rec({ text: '답', imageIds: 'oops', prompt: undefined })], 0).includes('(그림'), false);
+});
+
+test('parseBriefs: 번호 목록 줄을 count개로, 모자라면 돌려 쓰고, 번호가 없으면 비운다', () => {
+  assert.deepEqual(parseBriefs('1. cat\n2) dog\n3. bird', 3), ['cat', 'dog', 'bird']);
+  assert.deepEqual(parseBriefs('1. cat\n2. dog\n3. bird', 2), ['cat', 'dog']);
+  assert.deepEqual(parseBriefs('1. cat\n2. dog', 3), ['cat', 'dog', 'cat']);
+  assert.deepEqual(parseBriefs('죄송하지만 만들 수 없어요', 2), []);
+  assert.deepEqual(parseBriefs('', 2), []);
+});
+
+test('parseBackup: 레퍼런스 보충 필드(fillRefs, 이미지 fill)는 true일 때만 살린다', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+  const r = parseBackup(JSON.stringify({
+    app: 'drawing-coach', version: 1, connections: [], records: [],
+    projects: [{ id: 'p1', name: 'a', fillRefs: true }, { id: 'p2', name: 'b', fillRefs: 'yes' }],
+    images: [{ id: 'i1', projectId: 'p1', step: 3, kind: 'gen', fill: true, dataUrl: PNG }, { id: 'i2', projectId: 'p1', step: 3, kind: 'gen', fill: 1, dataUrl: PNG }],
+  }));
+  assert.deepEqual(r.projects.map((p) => p.fillRefs), [true, false]);
+  assert.deepEqual(r.images.map((i) => i.fill), [true, false]);
 });

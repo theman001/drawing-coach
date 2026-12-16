@@ -23,6 +23,8 @@ export function cannedReply(prompt) {
   const echo = prompt.match(/ECHO>>([\s\S]*?)<<ECHO/); // tests pick the reply through the memo
   if (echo) return echo[1];
   if (/"안녕"이라고만/.test(prompt)) return '안녕';
+  const fill = prompt.match(/서로 다른 레퍼런스 그림 (\d+)장의/);
+  if (fill) return Array.from({ length: Number(fill[1]) }, (_, i) => `${i + 1}. A pastel storybook-style character study number ${i + 1}, thick outer contour, two-tone cel shading.`).join('\n');
   if (/이미지 지시문을 써 줘/.test(prompt)) return 'A pastel storybook-style hand study, thick outer contour, two-tone cel shading, plain background.';
   if (/분해해 줘/.test(prompt))
     return '| 항목 | 규칙 | 관찰 근거 |\n|---|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 | 머리카락 외곽 |\n| 비율 | 머리:몸 = 1:5 | 전신 컷 |\n| 명암 | 2단 셀 음영 | 얼굴 그림자 |\n| 색 | 채도 낮은 파스텔 | 배경 |\n| 질감·브러시 | 연필 질감 브러시 | 외곽선 끝 |\n| 구도·연출 | 인물은 화면 1/3 지점 | 대부분의 컷 |\n\n## 가장 먼저 익힐 규칙 3개\n1. 외곽선 굵기 차이\n2. 2단 셀 음영\n3. 1:5 비율';

@@ -448,3 +448,42 @@ details.adv summary { cursor: pointer; min-height: var(--touch); display: flex; 
 .guide-links a.btn { text-decoration: none; }
 .guide .hint { margin: 0 0 var(--sp-3); }
 .key-help { align-self: flex-start; }
+
+/* ---------- 레퍼런스 보충 (AI 생성 원본 표시) ---------- */
+.ai-tag { position: absolute; top: 6px; right: 6px; padding: 1px 7px; border-radius: var(--r-sm); background: var(--c-accent); color: var(--c-on-accent); font-size: var(--fs-tiny); font-weight: 700; pointer-events: none; }
+.thumb-wrap .ai-tag { right: auto; left: 6px; }
+
+/* ---------- 성장 기록 (화면과 다운로드 파일이 같이 쓴다. 파일엔 .report / .rp- / .md 규칙만 복사된다) ---------- */
+.report-bar { align-items: center; }
+.report { display: flex; flex-direction: column; gap: var(--sp-6); max-width: 960px; margin: 0 auto; word-break: keep-all; }
+.report h1 { margin: 0 0 var(--sp-2); font-size: var(--fs-h1-project); }
+.report h1 small, .report h2 small { margin-left: var(--sp-3); font-size: var(--fs-small); font-weight: 500; color: var(--c-ink-4); }
+.report h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-h2); }
+.rp-head, .rp-step { background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-xl); padding: var(--sp-5); }
+.rp-head p { margin: var(--sp-1) 0; color: var(--c-ink-2); }
+.rp-legend { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-3) 0; padding: 0; list-style: none; font-size: var(--fs-small); color: var(--c-ink-3); }
+.rp-legend li { padding: 2px 10px; border-radius: var(--r-sm); border: 2px solid var(--c-line); }
+.rp-legend .rp-ref { border-color: var(--c-line-strong); }
+.rp-legend .rp-ai { border: 2px dashed var(--c-accent-mid); background: var(--c-accent-softer); }
+.rp-legend .rp-mine { border-color: var(--c-ok); background: var(--c-ok-soft); }
+.rp-stats { font-weight: 600; }
+.rp-figs { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-3); margin: var(--sp-3) 0; }
+.rp-fig { margin: 0; border-radius: var(--r-lg); overflow: hidden; border: 2px solid var(--c-line-strong); background: var(--c-surface); }
+.rp-fig img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--c-surface-muted); }
+.rp-fig figcaption { padding: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); color: var(--c-ink-3); background: var(--c-surface-sunken); }
+.rp-fig.rp-ai { border: 2px dashed var(--c-accent-mid); }
+.rp-fig.rp-ai figcaption { background: var(--c-accent-soft); color: var(--c-accent); }
+.rp-fig.rp-mine { border: 2px solid var(--c-ok); }
+.rp-fig.rp-mine figcaption { background: var(--c-ok-soft); color: var(--c-ok-text); }
+.rp-entry { padding: var(--sp-3) 0; border-top: 1px solid var(--c-line); }
+.rp-entry:first-of-type { border-top: 0; }
+.rp-entry header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); }
+.rp-entry time { margin-left: auto; font-size: var(--fs-meta); color: var(--c-ink-4); }
+.rp-score { padding: 1px 8px; border-radius: var(--r-sm); background: var(--c-accent-soft); color: var(--c-accent); font-weight: 700; font-size: var(--fs-small); }
+.rp-fix { margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--c-marker-soft); }
+.rp-sheet { overflow-x: auto; }
+.rp-empty { margin: 0; color: var(--c-ink-4); }
+.rp-note { margin-top: var(--sp-4); }
+.rp-trend { margin-bottom: var(--sp-3); }
+.rp-row { display: grid; grid-template-columns: 32px 1fr 28px; align-items: center; gap: var(--sp-3); font-size: var(--fs-small); }
+.rp-row progress { width: 100%; height: 8px; }

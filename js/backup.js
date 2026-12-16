@@ -80,6 +80,7 @@ export function parseBackup(text) {
     connectionId: cids.has(p.connectionId) ? p.connectionId : null, // a left-out connection → the default
     styleSheet: str(p.styleSheet),
     mySheet: str(p.mySheet),
+    fillRefs: p.fillRefs === true,
     done: Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n, p.done?.[n] === true])),
     createdAt: time(p.createdAt),
     updatedAt: time(p.updatedAt),
@@ -90,7 +91,7 @@ export function parseBackup(text) {
   const images = d.images.map((i) => {
     if (typeof i?.dataUrl !== 'string' || !DATA_URL.test(i.dataUrl)) fail('이미지는 data:image/ 형식(PNG/JPEG/WebP/GIF)만 받을 수 있어요.');
     return {
-      id: id(i.id, '이미지'), projectId: owned(i.projectId), step: step(i.step), kind: str(i.kind, 20),
+      id: id(i.id, '이미지'), projectId: owned(i.projectId), step: step(i.step), kind: str(i.kind, 20), fill: i.fill === true,
       blob: dataUrlToBlob(i.dataUrl), width: num(i.width), height: num(i.height), createdAt: time(i.createdAt),
     };
   });
