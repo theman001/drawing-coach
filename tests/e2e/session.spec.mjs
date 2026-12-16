@@ -202,3 +202,67 @@ test('백업에는 대화 id가 들어가지 않는다', async ({ page }) => {
   expect(json).not.toContain('v1_1');
   expect(data.connections[0].session).toBeUndefined();
 });
+
+// 서버가 대화를 못 쓰게 된 경우(보관 기간·모델 변경·서버가 잃음)엔 로컬 기록을 새 대화에 같이 보낸다. "새 대화로 시작"한 뒤엔 보내지 않는다.
+const editSession = (page, patch) => page.evaluate((patch) => new Promise((ok) => {
+  indexedDB.open('drawing-coach').onsuccess = (e) => {
+    const store = e.target.result.transaction('projects', 'readwrite').objectStore('projects');
+    store.getAll().onsuccess = (r) => { const p = r.target.result[0]; if (patch.ageDays) p.session.at -= patch.ageDays * 864e5; if (patch.model) p.session.model = patch.model; store.put(p).onsuccess = () => ok(); };
+  };
+}), patch);
+
+test('OpenAI: 보관 30일이 지난 대화는 미리 새로 시작하고 로컬 기록을 같이 보낸다', async ({ page }) => {
+  const calls = await mockLLM(page);
+  await addConnection(page, { provider: 'openai' });
+  const id = await createProject(page, '만료');
+  await page.goto(`/#/project/${id}/5`);
+  await ask(page, '고양이');
+  await editSession(page, { ageDays: 31 });
+  await page.reload();
+  const before = calls.length;
+  await ask(page, '자전거');
+  expect(calls.length - before).toBe(1); // 실패할 요청을 먼저 보내지 않는다
+  const body = calls.at(-1).body;
+  expect(body.previous_response_id).toBeUndefined();
+  expect(promptOf(body)).toContain('Procreate');
+  expect(promptOf(body)).toContain('이전 대화를 잃어서');
+  expect(promptOf(body)).toContain('고양이'); // 이전 요청이 요약에 들어 있다
+  await expect(page.locator('.toast', { hasText: '최근 기록을 새 대화에 같이 보냈어요' })).toBeVisible();
+  await ask(page, '할머니'); // 새 대화가 이어진다
+  expect(calls.at(-1).body.previous_response_id).toBeTruthy();
+  expect(promptOf(calls.at(-1).body)).not.toContain('이전 대화를 잃어서');
+});
+
+test('모델을 바꾸면(같은 연결) 이어 가지 않고 새 대화에 로컬 기록을 같이 보낸다', async ({ page }) => {
+  const calls = await mockLLM(page);
+  await addConnection(page, { provider: 'openai' });
+  const id = await createProject(page, '모델 변경');
+  await page.goto(`/#/project/${id}/5`);
+  await ask(page, '고양이');
+  await editSession(page, { model: 'some-older-model' });
+  await page.reload();
+  await ask(page, '자전거');
+  expect(calls.at(-1).body.previous_response_id).toBeUndefined();
+  expect(promptOf(calls.at(-1).body)).toContain('고양이');
+});
+
+test('서버가 대화를 잃어서 새로 시작할 때도 로컬 기록을 같이 보내고, "새 대화로 시작" 뒤엔 기록을 보내지 않는다', async ({ page }) => {
+  let lose = false;
+  const calls = await mockLLM(page, (body) => (lose && body.previous_response_id
+    ? { status: 400, body: { error: { message: 'gone', code: 'previous_response_not_found' } } }
+    : '## 핵심 규칙 3개\n1. 외곽선'));
+  await addConnection(page, { provider: 'openai' });
+  const id = await createProject(page, '잃음');
+  await page.goto(`/#/project/${id}/5`);
+  await ask(page, '고양이');
+  lose = true;
+  await ask(page, '자전거');
+  lose = false;
+  expect(promptOf(calls.at(-1).body)).toContain('이전 대화를 잃어서');
+  expect(promptOf(calls.at(-1).body)).toContain('고양이');
+  expect(systemOf(calls.at(-1).body)).not.toContain('이전 대화를 잃어서'); // 기록은 시스템 프롬프트가 아니라 사용자 글로만
+  await page.getByRole('button', { name: '새 대화로 시작' }).click();
+  await ask(page, '할머니');
+  expect(promptOf(calls.at(-1).body)).not.toContain('이전 대화를 잃어서');
+  expect(promptOf(calls.at(-1).body)).not.toContain('고양이');
+});

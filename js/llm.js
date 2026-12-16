@@ -296,6 +296,9 @@ export const SESSION_KEEP = {
   xai: ['xAI', '30일', 'xAI는 API로만 지울 수 있어요'],
 };
 
+/** Days a platform keeps the chat, when it is the same for every key (Gemini differs: paid 55 days, free 1 day, unknown here). */
+export const SESSION_DAYS = { openai: 30, xai: 30 };
+
 /** The server-side-chat API a connection uses, or null (others send every turn on their own). */
 const sessionFormat = (cfg) => (cfg?.provider === 'openai' || cfg?.provider === 'xai' ? 'responses' : providerOf(cfg?.provider)?.format === 'gemini' ? 'interactions' : null);
 
@@ -304,6 +307,7 @@ export const canSession = (cfg) => !!sessionFormat(cfg);
 
 /**
  * session (optional, only used when canSession): { previousId, preamble, onId(id), onReset() }
+ *   history (optional): text of earlier local records, sent with the first turn of a chat that replaces a lost one.
  *   previousId '' = first turn: `preamble` (the Procreate guide) goes in front of the text, once, and then lives in the
  *   server's history. A continuing chat the server no longer knows (expired, deleted) restarts once with the preamble.
  *   onId(id) hears the new interaction id only after a fully completed call. onReset() after the restart worked
@@ -322,7 +326,7 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
     let newId = '';
     let completed = false; // a stream that ends without interaction.completed was cut off
     const gotId = (id) => { if (typeof id === 'string' && /^\S{1,300}$/.test(id)) newId = id; };
-    const body = previousId || !session?.preamble || !chat ? text : `${session.preamble}\n\n${text}`;
+    const body = previousId || !chat ? text : [session.preamble, session.history, text].filter(Boolean).join('\n\n'); // a fresh chat opens with the guide (+ the local history)
     const req = BUILD[format]({ base: baseOf(cfg, prov), cfg, system, text: body, imgs, stream, previousId });
     const out = await send(cfg, req, timeoutMs, async (res, alive) => {
       if (stream && res.ok && !/json/i.test(res.headers.get('content-type') || ''))

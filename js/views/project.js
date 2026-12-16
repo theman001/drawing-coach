@@ -1,9 +1,9 @@
 import { byProject, del, delMany, get, getAll, getMeta, put, resolveConnection } from '../db.js';
 import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
-import { callLLM, canSession, generateImage, SESSION_KEEP } from '../llm.js';
+import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP } from '../llm.js';
 import { md } from '../markdown.js';
-import { buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepOf } from '../steps.js';
+import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { firstOpenStep, nextFix } from './projects.js';
 
@@ -109,6 +109,7 @@ export async function projectView([id, stepStr], ctx) {
       let reply;
       let sent;
       let nextChat = ''; // the chat id to remember once this whole run has succeeded
+      let chatStart = 0; // when this project's current chat began (records before it are not history)
       if (draw) {
         reply = await callLLM(conn, { system: buildImageBriefPrompt(project, n), text });
         painting = true;
@@ -121,17 +122,25 @@ export async function projectView([id, stepStr], ctx) {
         sent = [...existing, ...saved];
         // Gemini: 프로젝트마다 서버 대화 하나를 이어 가고, Procreate 안내는 첫 턴에만 보낸다 (시스템 프롬프트엔 안 넣는다).
         const chat = canSession(conn);
+        const old = project.session; // the saved chat; undefined after "새 대화로 시작" (then nothing from before is sent)
+        // the chat belongs to one connection, one server address (editing the Base URL keeps the connection id) and one model,
+        // and the platform forgets it after its retention time
+        const usable = old && old.connId === conn.id && old.base === (conn.baseUrl || '') && (!old.model || old.model === conn.model)
+          && !(SESSION_DAYS[conn.provider] && Date.now() - old.at > (SESSION_DAYS[conn.provider] - 1) * 864e5);
+        const history = chat && old ? buildHistory(recs, old.start ?? 0) : ''; // a chat that replaces a lost one starts with the local records
+        if (history && !usable) toast('이어 가던 대화를 쓸 수 없어서(보관 기간이 지났거나 연결·모델이 바뀌었어요) 최근 기록을 새 대화에 같이 보냈어요.', 'warn');
+        chatStart = old ? old.start ?? 0 : Date.now();
         const session = chat && {
-          // the chat belongs to one connection AND one server address (editing the Base URL keeps the connection id)
-          previousId: project.session?.connId === conn.id && project.session.base === (conn.baseUrl || '') ? project.session.id : '',
+          previousId: usable ? old.id : '',
           preamble: PROCREATE_PREAMBLE,
+          history, // also used when the server turns out to have lost the chat
           onId: (v) => { nextChat = v; },
-          onReset: () => toast('이어 가던 대화가 서버에서 사라져서 새 대화로 시작했어요.', 'warn'),
+          onReset: () => toast('이어 가던 대화가 서버에서 사라져서 새 대화로 시작했어요. 최근 기록을 같이 보냈어요.', 'warn'),
         };
         reply = await callLLM(conn, { system: buildSystemPrompt(project, n, { guide: !chat }), text, images: sent.map((i) => i.blob) }, { onDelta, session: session || undefined });
       }
       if (kind === 'varyScore' || kind === 'copyFeedback') meta.score = parseScore(reply) ?? undefined;
-      await save(nextChat ? { session: { connId: conn.id, base: conn.baseUrl || '', id: nextChat, at: Date.now() } } : undefined); // before the record: if this fails, the rollback below leaves no record pointing at a deleted image
+      await save(nextChat ? { session: { connId: conn.id, base: conn.baseUrl || '', model: conn.model, id: nextChat, at: Date.now(), start: chatStart } } : undefined); // before the record: if this fails, the rollback below leaves no record pointing at a deleted image
       await put('records', {
         id: uid(), projectId: id, step: n, kind, text: reply, prompt: text, imageIds: sent.map((i) => i.id), meta,
         model: `${conn.name} · ${conn.model}${draw ? ` / ${conn.imageModel}` : ''}`, createdAt: Date.now(),
