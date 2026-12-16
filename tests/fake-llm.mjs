@@ -6,6 +6,9 @@
 // small pieces a few ms apart, each event cut in half mid-bytes so the client has to stitch chunks.
 //   POST /v1/images/generations              → { data: [{ b64_json }] } (OpenAI, xAI)
 //   POST /v1beta/models/{model}:generateContent with generationConfig.responseModalities → inlineData image
+//   POST /v1beta/interactions                → Gemini Interactions: keeps chats by id (previous_interaction_id; unknown id → 404),
+//                                              SSE step.delta events when stream:true. Its preflight refuses an Api-Revision header like Google's.
+//   GET  /__forget                           → forget every Interactions chat (simulates expiry)
 //   GET  /__last                             → last request (method, path, headers, body) for debugging
 // Run alone: node tests/fake-llm.mjs [port]
 import { createServer } from 'node:http';
@@ -34,11 +37,23 @@ export function cannedReply(prompt) {
 }
 
 /** The SSE events each platform streams for `text` (format: 'openai' | 'gemini'). */
-export function sseEvents(format, text, size = 8) {
+export function sseEvents(format, text, size = 8, id = 'v1_x') {
   const chars = [...text];
   const pieces = [];
   for (let i = 0; i < chars.length; i += size) pieces.push(chars.slice(i, i + size).join(''));
   const ev = (data) => `data: ${JSON.stringify(data)}\n\n`;
+  if (format === 'interactions') {
+    return [
+      `event: interaction.created\n${ev({ event_type: 'interaction.created', interaction: { id, status: 'in_progress' } })}`,
+      ev({ event_type: 'step.start', index: 0, step: { type: 'thought' } }),
+      ev({ event_type: 'step.delta', index: 0, delta: { type: 'thought_summary', content: { type: 'text', text: '(생각 요약: 비밀)' } } }), // must not show
+      ev({ event_type: 'step.start', index: 1, step: { type: 'model_output' } }),
+      ...pieces.map((t) => ev({ event_type: 'step.delta', index: 1, delta: { type: 'text', text: t } })),
+      ev({ event_type: 'step.stop', index: 1 }),
+      `event: interaction.completed\n${ev({ event_type: 'interaction.completed', interaction: { id, status: 'completed' } })}`,
+      'data: [DONE]\n\n',
+    ];
+  }
   if (format === 'gemini') {
     return [
       ev({ candidates: [{ content: { role: 'model', parts: [{ text: '(생각 요약: 비밀)', thought: true }] } }] }), // must not show
@@ -57,9 +72,9 @@ export function sseEvents(format, text, size = 8) {
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /** pace: ms between the two halves of each event (paths under /slow/ use a longer pace for timing-sensitive tests) */
-async function sse(res, format, text, cors, pace = 10) {
+async function sse(res, format, text, cors, pace = 10, id) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', ...cors });
-  for (const ev of sseEvents(format, text)) {
+  for (const ev of sseEvents(format, text, 8, id)) {
     const bytes = Buffer.from(ev);
     const cut = Math.ceil(bytes.length / 2); // may split a UTF-8 character too
     res.write(bytes.subarray(0, cut));
@@ -77,9 +92,14 @@ const json = (res, status, body, cors) => {
 
 export function startFakeLLM(port = 4174, host = '127.0.0.1') {
   let last = null;
+  const chats = new Set(); // Interactions ids the "server" still remembers
+  let seq = 0;
   const server = createServer(async (req, res) => {
     const cors = { 'Access-Control-Allow-Origin': req.headers.origin || '*' };
     if (req.method === 'OPTIONS') {
+      // Google's /interactions preflight answers 403 when the page asks to send Api-Revision
+      if (/\/interactions$/.test(req.url) && /api-revision/i.test(req.headers['access-control-request-headers'] || ''))
+        { res.writeHead(403, cors); return res.end(); }
       res.writeHead(204, {
         ...cors,
         'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
@@ -92,6 +112,7 @@ export function startFakeLLM(port = 4174, host = '127.0.0.1') {
     const path = new URL(req.url, 'http://x').pathname;
     const pace = path.startsWith('/slow/') ? 50 : 10;
     if (req.method === 'GET' && path === '/__last') return json(res, 200, last, cors);
+    if (req.method === 'GET' && path === '/__forget') { chats.clear(); return json(res, 200, { ok: true }, cors); }
     let raw = '';
     for await (const chunk of req) raw += chunk;
     let body = {};
@@ -103,6 +124,16 @@ export function startFakeLLM(port = 4174, host = '127.0.0.1') {
       const text = typeof user === 'string' ? user : (user || []).map((p) => p.text || '').join('');
       if (body.stream === true) return sse(res, 'openai', cannedReply(text), cors, pace);
       return json(res, 200, { id: 'fake', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: cannedReply(text) }, finish_reason: 'stop' }] }, cors);
+    }
+    if (path.endsWith('/interactions')) {
+      if (body.previous_interaction_id && !chats.has(body.previous_interaction_id))
+        return json(res, 404, { error: { code: 404, message: 'Interaction not found', status: 'NOT_FOUND' } }, cors);
+      const input = body.input;
+      const text = typeof input === 'string' ? input : (input || []).filter((p) => p.type === 'text').map((p) => p.text).join('');
+      const id = `v1_${++seq}`;
+      chats.add(id);
+      if (body.stream === true) return sse(res, 'interactions', cannedReply(text), cors, pace, id);
+      return json(res, 200, { id, status: 'completed', object: 'interaction', steps: [{ type: 'thought', signature: 'x' }, { type: 'model_output', content: [{ type: 'text', text: cannedReply(text) }] }] }, cors);
     }
     if (path.endsWith('/images/generations'))
       return json(res, 200, { created: 1, data: [{ b64_json: TINY_PNG_B64 }] }, cors);

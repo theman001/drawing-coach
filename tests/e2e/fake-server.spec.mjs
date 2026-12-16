@@ -26,3 +26,44 @@ for (const [provider, baseUrl] of [['openai', `${FAKE}/v1`], ['gemini', `${FAKE}
     await expect(card.locator('details')).toContainText('pastel storybook-style');
   });
 }
+
+// Gemini 대화 이어가기: 실제 CORS 프리플라이트(x-goog-api-key만 허용, Api-Revision은 403)와 실제 SSE 스트림, 서버가 대화를 모를 때의 복구.
+// 가짜 서버는 브라우저(chromium·webkit) 테스트가 같이 쓰니, 요청은 page.on('request')로 보고 만료는 저장된 id를 바꿔 흉내 낸다.
+test('가짜 LLM 서버 실제 왕복: Gemini 대화 이어가기 (스트리밍, 이어 가기, 서버가 모르면 새 대화)', async ({ page }) => {
+  const sent = [];
+  page.on('request', (r) => { if (r.url().endsWith('/interactions')) sent.push({ headers: r.headers(), body: r.postDataJSON() }); });
+  await addConnection(page, { provider: 'gemini', baseUrl: `${FAKE}/v1beta`, apiKey: 'fake-key-12345', session: true });
+  const id = await createProject(page, '이어가기');
+  await page.goto(`/#/project/${id}/5`);
+  const cards = page.locator('.record[data-kind=varyRules]');
+  const ask = async (subject, n) => {
+    await page.fill('#vary-subject', subject);
+    await page.getByRole('button', { name: '적용 규칙 받기' }).click();
+    await expect(cards).toHaveCount(n);
+  };
+  await ask('고양이', 1);
+  await expect(page.locator('.session-note')).toContainText('대화 이어가는 중');
+  await ask('자전거', 2);
+  expect(sent).toHaveLength(2);
+  expect(sent[0].body.previous_interaction_id).toBeUndefined();
+  expect(sent[0].body.input).toContain('Procreate');
+  expect(sent[1].body.previous_interaction_id).toMatch(/^v1_\d+$/); // 서버가 돌려준 진짜 id
+  expect(sent[1].body.input).not.toContain('Procreate'); // 안내문은 첫 턴에만
+  expect(sent[1].headers['api-revision']).toBeUndefined();
+  await expect(cards.first()).not.toContainText('비밀'); // 생각 요약은 스트림에서 걸러진다
+
+  // 서버가 모르는 id (만료): 404 → 안내문과 함께 새 대화
+  await page.evaluate(() => new Promise((ok) => {
+    indexedDB.open('drawing-coach').onsuccess = (e) => {
+      const store = e.target.result.transaction('projects', 'readwrite').objectStore('projects');
+      store.getAll().onsuccess = (r) => { const p = r.target.result[0]; p.session.id = 'v1_expired'; store.put(p).onsuccess = () => ok(); };
+    };
+  }));
+  await page.reload(); // 같은 주소로 goto하면 화면이 다시 안 그려져서, 저장된 id를 읽도록 새로 고친다
+  await ask('할머니', 3);
+  await expect(page.locator('.toast', { hasText: '새 대화로 시작했어요' })).toBeVisible();
+  expect(sent).toHaveLength(4); // 이어 보내 본 것 + 새로 보낸 것
+  expect(sent[2].body.previous_interaction_id).toBe('v1_expired');
+  expect(sent[3].body.previous_interaction_id).toBeUndefined();
+  expect(sent[3].body.input).toContain('Procreate');
+});

@@ -3,6 +3,8 @@
 // onDelta(textSoFar) turns on streaming (SSE). Formats checked against the official docs on 2026-12-15:
 //   OpenAI-compatible  body stream:true → data: chat.completion.chunk (choices[0].delta.content) … data: [DONE]
 //   Gemini             :streamGenerateContent?alt=sse → each data: is a GenerateContentResponse chunk
+//   Gemini "interactions" (opt-in, connection.session) POST {base}/interactions, checked 2026-12-16: server keeps the chat,
+//                      previous_interaction_id continues it, SSE events step.delta {delta:{type:'text',text}} + interaction.completed
 // Model IDs checked against each platform's official model docs on 2026-12-15.
 // models = reasoning models the coach talks to (all take image input), imageModels = image generation
 // models. The first of each list is the default.
@@ -69,6 +71,21 @@ const BUILD = {
   }),
 };
 
+// Server-side state: the platform keeps the conversation (55 days paid, 1 day free), we only send the new turn.
+// system_instruction is interaction-scoped, so it goes out every turn. No Api-Revision header: CORS rejects it (403 preflight).
+BUILD.interactions = ({ base, cfg, system, text, imgs, stream, previousId }) => ({
+  url: `${base}/interactions`,
+  headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey },
+  body: {
+    model: cfg.model.replace(/^models\//, ''),
+    ...(system ? { system_instruction: system } : {}),
+    input: imgs.length ? [{ type: 'text', text }, ...imgs.map((i) => ({ type: 'image', data: i.data, mime_type: i.mime }))] : text,
+    ...(previousId ? { previous_interaction_id: previousId } : {}),
+    store: true,
+    ...(stream ? { stream: true } : {}),
+  },
+});
+
 const PARSE = {
   openai: (j) => {
     const c = j?.choices?.[0]?.message?.content;
@@ -77,10 +94,18 @@ const PARSE = {
   gemini: (j) => (j?.candidates?.[0]?.content?.parts || []).filter((p) => !p?.thought).map((p) => p?.text || '').join(''),
 };
 
+// The default API revision's response shape is unverified without a key, so accept `steps`, `output_text` and legacy `outputs`.
+PARSE.interactions = (j) => {
+  const fromSteps = (j?.steps || []).filter((x) => x?.type === 'model_output').flatMap((x) => x.content || []);
+  const parts = fromSteps.length ? fromSteps : (j?.outputs || []);
+  return parts.filter((c) => c?.type === 'text').map((c) => c.text || '').join('') || (typeof j?.output_text === 'string' ? j.output_text : '');
+};
+
 /** Text piece carried by one parsed SSE `data:` JSON. */
 const DELTA = {
   openai: (j) => j?.choices?.[0]?.delta?.content,
   gemini: PARSE.gemini, // every chunk is a whole GenerateContentResponse
+  interactions: (j) => (j?.event_type === 'step.delta' && j.delta?.type === 'text' ? j.delta.text : ''), // thought deltas are not text
 };
 
 /**
@@ -129,7 +154,7 @@ const STREAM_STATUS = { invalid_request_error: 400, authentication_error: 401, p
 const streamError = (j, cfg) => httpError(Number(j.error?.code) || STREAM_STATUS[j.error?.type] || 500, j, '', cfg);
 
 /** Read an SSE body, calling onDelta(textSoFar) after each network chunk that added text. */
-async function readSSE(res, format, cfg, onDelta, alive) {
+async function readSSE(res, format, cfg, onDelta, alive, peek) {
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '';
@@ -145,6 +170,7 @@ async function readSSE(res, format, cfg, onDelta, alive) {
       let j;
       try { j = JSON.parse(data); } catch { continue; } // "[DONE]" and other non-JSON lines
       if (j?.error) throw streamError(j, cfg);
+      peek?.(j);
       out += DELTA[format](j) || '';
     }
     if (out.length > MAX_REPLY)
@@ -225,22 +251,71 @@ function checkConn(cfg, prov, model, modelMsg) {
 
 const baseOf = (cfg, prov) => (cfg.baseUrl || prov.base).trim().replace(/\/+$/, '');
 
-export async function callLLM(cfg, { system = '', text = '', images = [] } = {}, { timeoutMs = TIMEOUT_MS, onDelta } = {}) {
+/** True when this connection keeps the coach chat on the platform's server (Gemini Interactions, opt-in). */
+export const canSession = (cfg) => cfg?.session === true && providerOf(cfg?.provider)?.format === 'gemini';
+
+/**
+ * session (optional, only used when canSession): { previousId, preamble, onId(id), onReset(restarted) }
+ *   previousId '' = first turn: `preamble` (the Procreate guide) goes in front of the text, once, and then lives in the
+ *   server's history. A continuing chat the server no longer knows (expired, deleted) restarts once with the preamble.
+ *   onId(id) hears the new interaction id only after a fully completed call. onReset(true) after the restart worked,
+ *   onReset(false) when it failed too (forget the dead chat).
+ */
+export async function callLLM(cfg, { system = '', text = '', images = [] } = {}, { timeoutMs = TIMEOUT_MS, onDelta, session } = {}) {
   const prov = providerOf(cfg?.provider);
   checkConn(cfg, prov, cfg?.model, '모델명이 비어 있어요. 설정에서 모델을 골라 주세요.');
 
   const imgs = await Promise.all(images.map(blobToPart));
   const stream = typeof onDelta === 'function';
-  const req = BUILD[prov.format]({ base: baseOf(cfg, prov), cfg, system, text, imgs, stream });
-  const out = await send(cfg, req, timeoutMs, async (res, alive) => {
-    if (stream && res.ok && !/json/i.test(res.headers.get('content-type') || ''))
-      return readSSE(res, prov.format, cfg, onDelta, alive);
-    // not streaming, an HTTP error, or a server that ignored stream:true
-    return PARSE[prov.format](await readJson(res, cfg));
-  });
-  const reply = String(out || '').trim();
-  if (!reply) throw new LLMError('AI가 빈 답장을 보냈어요. 안전 필터에 걸렸거나 모델이 이 요청을 못 다루는 것 같아요.', 'empty');
-  return reply;
+  const format = session && canSession(cfg) ? 'interactions' : prov.format;
+
+  const run = async (previousId) => {
+    let newId = '';
+    let completed = false; // a stream that ends without interaction.completed was cut off
+    const gotId = (id) => { if (typeof id === 'string' && /^\S{1,300}$/.test(id)) newId = id; };
+    const body = previousId || !session?.preamble || format !== 'interactions' ? text : `${session.preamble}\n\n${text}`;
+    const req = BUILD[format]({ base: baseOf(cfg, prov), cfg, system, text: body, imgs, stream, previousId });
+    const out = await send(cfg, req, timeoutMs, async (res, alive) => {
+      if (stream && res.ok && !/json/i.test(res.headers.get('content-type') || ''))
+        return readSSE(res, format, cfg, onDelta, alive, (j) => {
+          gotId(j?.interaction?.id);
+          if (j?.event_type === 'interaction.completed') completed = true;
+        });
+      // not streaming, an HTTP error, or a server that ignored stream:true
+      const j = await readJson(res, cfg);
+      gotId(j?.id);
+      completed = !j?.status || j.status === 'completed';
+      if (format === 'interactions' && !completed)
+        throw new LLMError('AI가 답장을 끝까지 쓰지 못했어요. 다시 시도해 주세요.', 'incomplete');
+      return PARSE[format](j);
+    });
+    if (format === 'interactions' && stream && !completed && String(out || '').trim())
+      throw new LLMError('답장이 중간에 끊겼어요. 다시 시도해 주세요.', 'incomplete');
+    const reply = String(out || '').trim();
+    if (reply.length > MAX_REPLY)
+      throw new LLMError('답장이 끝없이 길어져서 멈췄어요. 모델이 같은 말을 반복하는 것 같아요. 다시 시도하거나 다른 모델을 써 보세요.', 'too_long');
+    if (!reply) throw new LLMError('AI가 빈 답장을 보냈어요. 안전 필터에 걸렸거나 모델이 이 요청을 못 다루는 것 같아요.', 'empty');
+    return { reply, newId };
+  };
+
+  let r;
+  const previousId = format === 'interactions' ? session.previousId || '' : '';
+  try {
+    r = await run(previousId);
+  } catch (e) {
+    // The server lost our chat (404) or refuses to continue it (400) AND says so (its message names the interaction).
+    // A wrong model name, a safety block, a key problem, limits and outages are not that: no second request.
+    if (!previousId || !['not_found', 'bad_request'].includes(e.code) || !/interaction|previous/i.test(e.message)) throw e;
+    try {
+      r = await run('');
+    } catch (e2) {
+      session.onReset?.(false); // the old chat is dead either way: let the caller forget it
+      throw e2;
+    }
+    session.onReset?.(true);
+  }
+  if (format === 'interactions' && r.newId) session.onId?.(r.newId);
+  return r.reply;
 }
 
 // ---------- image generation ----------

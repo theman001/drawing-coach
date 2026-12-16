@@ -1,9 +1,9 @@
 import { byProject, del, delMany, get, getAll, getMeta, put, resolveConnection } from '../db.js';
 import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
-import { callLLM, generateImage } from '../llm.js';
+import { callLLM, canSession, generateImage } from '../llm.js';
 import { md } from '../markdown.js';
-import { buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROMPTS, STEPS, stepOf } from '../steps.js';
+import { buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, KIND_LABEL, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { firstOpenStep, nextFix } from './projects.js';
 
@@ -103,9 +103,11 @@ export async function projectView([id, stepStr], ctx) {
     };
     if (!draw) recordList.prepend(live);
     let saved = [];
+    let deadChat = false;
     try {
       let reply;
       let sent;
+      let nextChat = ''; // the chat id to remember once this whole run has succeeded
       if (draw) {
         reply = await callLLM(conn, { system: buildImageBriefPrompt(project, n), text });
         painting = true;
@@ -116,10 +118,19 @@ export async function projectView([id, stepStr], ctx) {
       } else {
         saved = files.length ? await saveImages(files, { projectId: id, step: n, kind: fileKind }) : [];
         sent = [...existing, ...saved];
-        reply = await callLLM(conn, { system: buildSystemPrompt(project, n), text, images: sent.map((i) => i.blob) }, { onDelta });
+        // 대화 이어가기(Gemini): 이 프로젝트의 대화를 이어 가고, Procreate 안내는 첫 턴에만 보낸다 (시스템 프롬프트엔 안 넣는다).
+        const chat = canSession(conn);
+        const session = chat && {
+          // the chat belongs to one connection AND one server address (editing the Base URL keeps the connection id)
+          previousId: project.session?.connId === conn.id && project.session.base === (conn.baseUrl || '') ? project.session.id : '',
+          preamble: PROCREATE_PREAMBLE,
+          onId: (v) => { nextChat = v; },
+          onReset: (restarted) => { if (restarted) toast('이어 가던 대화가 서버에서 사라져서 새 대화로 시작했어요.', 'warn'); else deadChat = true; },
+        };
+        reply = await callLLM(conn, { system: buildSystemPrompt(project, n, { guide: !chat }), text, images: sent.map((i) => i.blob) }, { onDelta, session: session || undefined });
       }
       if (kind === 'varyScore') meta.score = parseScore(reply) ?? undefined;
-      await save(); // before the record: if this fails, the rollback below leaves no record pointing at a deleted image
+      await save(nextChat ? { session: { connId: conn.id, base: conn.baseUrl || '', id: nextChat, at: Date.now() } } : undefined); // before the record: if this fails, the rollback below leaves no record pointing at a deleted image
       await put('records', {
         id: uid(), projectId: id, step: n, kind, text: reply, prompt: text, imageIds: sent.map((i) => i.id), meta,
         model: `${conn.name} · ${conn.model}${draw ? ` / ${conn.imageModel}` : ''}`, createdAt: Date.now(),
@@ -128,6 +139,7 @@ export async function projectView([id, stepStr], ctx) {
       ctx.refresh();
       return true;
     } catch (e) {
+      if (deadChat) await save({ session: undefined }).catch(() => {}); // the server no longer knows it: don't try again next time
       live.remove(); // a half-written reply is never kept (no-op for draw: the card was never shown)
       if (saved.length) await delMany('images', saved.map((i) => i.id));
       statusEl.className = 'status error';
@@ -437,6 +449,16 @@ export async function projectView([id, stepStr], ctx) {
       : recordList);
 
   // ---------- 프로젝트 바, 스테퍼, 코치 노트, 이동 ----------
+  // 이 프로젝트가 이어 가는 서버 대화 (지금 쓰는 연결의 것일 때만 보인다)
+  const curConn = await resolveConnection(project);
+  const chatNote = canSession(curConn) && project.session?.connId === curConn.id
+    && h('p', { class: 'session-note small muted' },
+      `대화 이어가는 중 · 마지막 ${fmtShort(project.session.at)}`,
+      h('button', { type: 'button', class: 'btn ghost small', onclick: async () => {
+        await save({ session: undefined });
+        toast('새 대화로 시작할게요. 다음 요청부터 처음부터 이어 가요.', 'success');
+        ctx.refresh();
+      } }, '새 대화로 시작'));
   const connSelect = h('select', { id: 'project-connection', 'aria-label': '이 프로젝트에서 쓸 AI 연결' },
     h('option', { value: '' }, `기본 연결${conns.find((c) => c.id === defaultId) ? ` (${conns.find((c) => c.id === defaultId).name})` : ''}`),
     conns.map((c) => h('option', { value: c.id }, `${c.name} · ${c.model}`)));
@@ -488,7 +510,9 @@ export async function projectView([id, stepStr], ctx) {
     h('div', { class: 'project-bar' },
       h('div', {}, h('a', { href: '#/projects', class: 'back' }, icon('arrow-left', { size: 16 }), '작업대'), h('h1', {}, project.name)),
       conns.length
-        ? h('label', { class: 'conn-pick' }, h('span', { class: 'muted small' }, 'AI 코치'), connSelect)
+        ? h('div', { class: 'conn-box' },
+          h('label', { class: 'conn-pick' }, h('span', { class: 'muted small' }, 'AI 코치'), connSelect),
+          chatNote)
         : h('a', { href: '#/settings', class: 'btn small' }, 'AI 코치 연결하기')),
     h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, stepper),
     h('div', { class: 'step-layout' },

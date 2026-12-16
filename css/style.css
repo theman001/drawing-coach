@@ -243,6 +243,9 @@ progress.mid::-moz-progress-bar { background: var(--c-accent-mid); }
 .project-bar h1 { font-size: var(--fs-h1-project); margin-top: var(--sp-1); }
 .back { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--touch); color: var(--c-ink-3); font-size: var(--fs-small); text-decoration: none; }
 .back:hover { color: var(--c-accent); }
+.conn-box { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); }
+.session-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; }
+.session-opt { margin-top: var(--sp-3); }
 .conn-pick { display: flex; align-items: center; gap: var(--sp-3); }
 .conn-pick select { width: auto; min-width: 200px; }
 .stepper-wrap { margin: var(--sp-5) 0 var(--sp-6); }

@@ -21,7 +21,7 @@ export async function buildBackup({ includeKeys = false } = {}) {
     exportedAt: new Date().toISOString(),
     includesKeys: includeKeys,
     connections: connections.map((c) => (includeKeys ? c : { ...c, apiKey: '' })),
-    projects,
+    projects: projects.map(({ session, ...p }) => p), // the chat id belongs to one key's server-side history
     records,
     meta,
     images: await Promise.all(images.map(async ({ blob, ...rest }) => ({ ...rest, dataUrl: await blobToDataUrl(blob) }))),
@@ -65,7 +65,7 @@ export function parseBackup(text) {
     const keep = sameOrigin(url, base);
     if (url && !keep) rebased++;
     return {
-      id: id(c.id, '연결'), provider: c.provider, name: str(c.name, 200), model: str(c.model, 200), imageModel: str(c.imageModel, 200),
+      id: id(c.id, '연결'), provider: c.provider, name: str(c.name, 200), model: str(c.model, 200), imageModel: str(c.imageModel, 200), session: false, // never switched on by a file: it sends chats to Google's servers
       apiKey: str(c.apiKey, 1000), baseUrl: keep ? url : base, createdAt: time(c.createdAt), updatedAt: time(c.updatedAt),
     };
   });

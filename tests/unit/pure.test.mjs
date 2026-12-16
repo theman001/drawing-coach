@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROMPTS } from '../../js/steps.js';
+import { buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -47,6 +47,16 @@ test('system prompt carries the right reference sheet per step', () => {
   assert.ok(!s2.includes('STYLE'));
   assert.ok(s4.includes('STYLE') && !s4.includes('MINE'));
   assert.ok(s6.includes('MINE') && !s6.includes('STYLE'));
+});
+
+test('Procreate 안내: 기본은 시스템 프롬프트에, 세션이면 첫 턴 안내문(PREAMBLE)으로만', () => {
+  const p = { goal: 'G' };
+  assert.ok(buildSystemPrompt(p, 3).includes(PROCREATE_GUIDE));
+  assert.ok(!buildSystemPrompt(p, 3, { guide: false }).includes('Procreate'));
+  assert.ok(PROCREATE_PREAMBLE.startsWith(PROCREATE_GUIDE));
+  // 지어내기 방지 규칙과 코치 원칙(대신 그려 주지 않는다)은 안내가 붙어도 그대로
+  assert.match(PROCREATE_GUIDE, /확실하지 않|지어내지/);
+  assert.ok(buildSystemPrompt(p, 3).includes('대신 그려 주지 않는다'));
 });
 
 test('okBaseUrl: https anywhere, plain http only on this device', () => {
@@ -169,4 +179,15 @@ test('nextFix: 코치 답장의 "다음에 고칠 것" 줄만 뽑고, 없으면 
   assert.equal(nextFix('<img onerror=x> 다음에 고칠 것: <b>a</b>'), '<b>a</b>'); // 글자 그대로 (렌더링은 텍스트 노드)
   assert.equal(nextFix('고칠 것이 없어요'), '');
   assert.equal(nextFix(undefined), '');
+});
+
+test('parseBackup: 남이 준 백업은 "Google 서버에 저장"을 켜지 못한다. 프로젝트의 대화 id도 받지 않는다', () => {
+  const raw = (c, p) => JSON.stringify({ app: 'drawing-coach', version: 1, connections: [c], projects: [p], images: [], records: [] });
+  const proj = { id: 'p1', name: 'P', session: { connId: 'c1', id: 'v1_secret', at: 1 } };
+  for (const session of [true, 'yes', undefined]) {
+    const ok = parseBackup(raw({ id: 'c1', provider: 'gemini', name: 'g', model: 'm', apiKey: '', session }, proj));
+    assert.equal(ok.connections[0].session, false);
+    assert.equal(ok.projects[0].session, undefined);
+    assert.equal(JSON.stringify(ok).includes('v1_secret'), false);
+  }
 });

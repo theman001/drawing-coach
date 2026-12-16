@@ -28,12 +28,14 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 
 /** Text of the user turn, whatever the wire format. */
 export function promptOf(body) {
+  if (body?.input) return typeof body.input === 'string' ? body.input : body.input.map((p) => p.text || '').join(''); // Gemini Interactions
   const last = body?.messages?.at(-1)?.content ?? body?.contents?.at(-1)?.parts;
   return typeof last === 'string' ? last : (last || []).map((p) => p.text || '').join('');
 }
 
 /** System prompt, whatever the wire format. */
 export function systemOf(body) {
+  if (typeof body?.system_instruction === 'string') return body.system_instruction; // Gemini Interactions
   if (body?.system_instruction) return body.system_instruction.parts[0].text;
   return body?.messages?.find((m) => m.role === 'system')?.content || '';
 }
@@ -41,11 +43,12 @@ export function systemOf(body) {
 /** Image-generation request, whatever the platform (OpenAI/xAI path, or Gemini asking for the IMAGE modality). */
 export const isImageReq = (url, body) => /\/images\/generations/.test(url) || !!body?.generationConfig?.responseModalities?.includes('IMAGE');
 
-export const formatOf = (url) => (/:(stream)?generateContent/i.test(url) ? 'gemini' : 'openai');
+export const formatOf = (url) => (/\/interactions(\?|$)/.test(url) ? 'interactions' : /:(stream)?generateContent/i.test(url) ? 'gemini' : 'openai');
 export const isStream = (url, body) => body?.stream === true || url.includes(':streamGenerateContent');
 
-function shape(url, text) {
+function shape(url, text, id) {
   const format = formatOf(url);
+  if (format === 'interactions') return { id, status: 'completed', steps: [{ type: 'thought', signature: 'x' }, { type: 'model_output', content: [{ type: 'text', text }] }] };
   if (format === 'gemini') return { candidates: [{ content: { role: 'model', parts: [{ text }] } }] };
   return { choices: [{ message: { role: 'assistant', content: text } }] };
 }
@@ -61,11 +64,13 @@ function shape(url, text) {
  */
 export async function mockLLM(page, reply = (body) => cannedReply(promptOf(body)), imageReply = () => TINY_PNG_B64) {
   const calls = [];
+  let seq = 0; // Interactions ids: v1_1, v1_2, …
   await page.route(LLM_HOSTS, async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     const body = req.postDataJSON();
     calls.push({ url: req.url(), headers: req.headers(), body });
+    const id = `v1_${++seq}`;
     const image = isImageReq(req.url(), body);
     let out = await (image ? imageReply : reply)(body, req);
     if (image && typeof out === 'string' && out !== 'abort' && out !== 'hang') {
@@ -79,8 +84,8 @@ export async function mockLLM(page, reply = (body) => cannedReply(promptOf(body)
     if (out && typeof out === 'object')
       return route.fulfill({ status: out.status, contentType: 'application/json', headers: CORS, body: JSON.stringify(out.body) });
     if (isStream(req.url(), body))
-      return route.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: sseEvents(formatOf(req.url()), out).join('') });
-    return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(shape(req.url(), out)) });
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: sseEvents(formatOf(req.url()), out, 8, id).join('') });
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(shape(req.url(), out, id)) });
   });
   return calls;
 }
@@ -88,7 +93,7 @@ export async function mockLLM(page, reply = (body) => cannedReply(promptOf(body)
 /** The platform picker is a segmented radio group: click the segment. */
 export const pickProvider = (page, provider) => page.locator(`#conn-provider label:has(input[value="${provider}"])`).click();
 
-export async function addConnection(page, { provider = 'openai', name, model, imageModel, apiKey = KEY, baseUrl } = {}) {
+export async function addConnection(page, { provider = 'openai', name, model, imageModel, apiKey = KEY, baseUrl, session = false } = {}) {
   await page.goto('/#/settings');
   const before = await page.locator('.conn').count();
   await pickProvider(page, provider);
@@ -96,6 +101,7 @@ export async function addConnection(page, { provider = 'openai', name, model, im
   if (model) await page.selectOption('#conn-model', model);
   if (imageModel) await page.selectOption('#conn-image-model', imageModel);
   await page.fill('#conn-key', apiKey);
+  if (session) await page.check('#conn-session');
   if (baseUrl) await page.fill('#conn-base', baseUrl);
   await page.click('#conn-form button[type=submit]');
   await expect(page.locator('.conn')).toHaveCount(before + 1);

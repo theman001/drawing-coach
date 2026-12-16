@@ -58,8 +58,8 @@ AI는 **대신 그려 주지 않고** 관찰 포인트와 고치는 법만 알�
 
 | 저장소 | 키 | 필드 | 설명 |
 |---|---|---|---|
-| `connections` | `id` | `provider`, `name`, `model`, `imageModel`, `apiKey`, `baseUrl`, `createdAt`, `updatedAt` | AI 연결. `provider`는 `openai` \| `gemini` \| `xai`. 키는 **평문** 저장 |
-| `projects` | `id` | `name`, `goal`, `styleDesc`, `connectionId`, `styleSheet`, `mySheet`, `done{1..6: bool}`, `createdAt`, `updatedAt` | 학습 프로젝트. `connectionId`가 `null`이면 기본 연결을 쓴다 |
+| `connections` | `id` | `provider`, `name`, `model`, `imageModel`, `session`, `apiKey`, `baseUrl`, `createdAt`, `updatedAt` | AI 연결. `provider`는 `openai` \| `gemini` \| `xai`. 키는 **평문** 저장. `session`(bool)은 Gemini에서 "대화 이어가기"를 켰는지(기본 꺼짐) |
+| `projects` | `id` | `name`, `goal`, `styleDesc`, `connectionId`, `styleSheet`, `mySheet`, `done{1..6: bool}`, `session{connId, base, id, at}`, `createdAt`, `updatedAt` | 학습 프로젝트. `connectionId`가 `null`이면 기본 연결을 쓴다. `session`은 이어 가는 서버 대화의 id(0.6.2). **백업에 넣지 않는다** |
 | `images` | `id` (색인 `projectId`) | `projectId`, `step`, `kind`, `blob`(JPEG), `width`, `height`, `createdAt` | 올린 그림. `kind`: `ref`(1단계), `copy`(3), `drill`(4), `variation`(5), `own`(6) |
 | `records` | `id` (색인 `projectId`) | `projectId`, `step`, `kind`, `text`, `prompt`, `imageIds[]`, `meta{}`, `model`, `createdAt` | AI 기록. `text`는 AI 응답 원문, `prompt`는 보낸 사용자 프롬프트, `model`은 "연결 이름 · 모델" |
 | `meta` | `key` | `value` | 현재는 `defaultConnectionId`(기본 연결)만 쓴다 |
@@ -136,6 +136,17 @@ AI는 **대신 그려 주지 않고** 관찰 포인트와 고치는 법만 알�
 - 타임아웃·`no-referrer`·`credentials: omit`·오류 번역·키 가림은 `callLLM`과 같다(공통 `send`). 404 문구는 **이미지 모델명**을 가리킨다. 스트리밍은 없다.
 - **응답 검증**: `Content-Length`가 4,500만을 넘으면 본문을 읽지 않는다. base64 길이 3,000만 자 초과·디코딩 실패·**매직 바이트가 PNG/JPEG/WebP가 아님**(SVG·GIF 포함)·**헤더의 해상도가 한 변 8,192px 또는 총 4,000만 픽셀 초과**(해상도 폭탄)·헤더를 못 읽음이면 디코딩 전에 버린다(`bad_image`). 서버가 말하는 MIME은 믿지 않는다. 이미지가 없으면(안전 필터 등) `empty` 오류.
 
+### 0.6.2 대화 이어가기 (Gemini Interactions API, 선택)
+연결의 `session`이 켜진 **Gemini** 연결만 쓴다(`canSession`). 코치 호출(2~6단계)만 해당하고, 그림 지시문 호출과 연결 테스트는 저장 없이 따로 보낸다.
+- 요청(2026-12-16 공식 문서 기준): `POST {base}/interactions` · `x-goog-api-key` · `{ model, system_instruction, input, previous_interaction_id?, store: true, stream? }`. `input`은 글만이면 문자열, 이미지가 있으면 `[{type:"text"},{type:"image",data,mime_type}]`. **`Api-Revision` 헤더는 보내지 않는다**(Google의 CORS 프리플라이트가 403으로 거절한다).
+- `system_instruction`은 interaction 단위라 **턴마다** 다시 보낸다. 서버는 입력·출력 기록만 기억한다.
+- 응답: `steps[]`의 `model_output.content[].text`(없으면 `output_text`, `outputs[]`). 스트리밍은 SSE `step.delta`의 `delta.type === "text"`만 이어 붙이고(생각 조각은 버림), 새 id는 `interaction.completed`(또는 `interaction.created`)의 `interaction.id`.
+- **프로젝트마다 대화 하나**: 성공한 호출의 id를 `project.session = { connId, id, at }`에 저장한다. 연결이 바뀌면 이어 가지 않는다. 프로젝트 화면의 "새 대화로 시작"이 지운다. 실패한 호출은 id를 바꾸지 않는다.
+- **Procreate 안내**(`PROCREATE_PREAMBLE`)는 첫 턴 입력 맨 앞에 한 번만 붙는다(이후엔 서버 기록에 남는다). 세션을 안 쓰는 연결은 같은 안내(`PROCREATE_GUIDE`)를 시스템 프롬프트에 넣는다.
+- **복구**: 이어 가던 id에 404 또는 400이 오고 **서버 메시지가 interaction·previous를 가리킬 때만** 안내문과 함께 새 대화로 한 번 다시 보낸다. 성공한 뒤에 "새 대화로 시작했어요"를 알리고, 다시 보내도 실패하면 죽은 대화를 잊는다(`session` 삭제). 모델명 오류·안전 필터·401·403·429·5xx는 다시 보내지 않는다.
+- **검증**: 서버가 준 id는 공백 없는 300자 이하 문자열만 받는다. `interaction.completed` 없이 끝난 스트림, `status`가 `completed`가 아닌 응답은 실패로 치고 저장·id 전진을 하지 않는다(`incomplete`). 답장 길이 상한은 이 경로에도 적용한다. 저장된 id는 같은 연결·같은 Base URL에서만 이어 간다(`session.base`).
+- **보관**: Google이 대화와 보낸 그림을 유료 키 55일, 무료 키 1일(기본값) 저장한다. 이 앱에서는 지울 수 없다(AI Studio 로그). 설정 화면의 체크박스 옆에서 알린다. 응답 모양은 기본 API 리비전 기준이라 키 없이는 확인하지 못했다(파서가 세 모양을 다 받는다).
+
 ### 0.7 시스템 프롬프트 구성
 AI 요청마다 아래를 순서대로 이어 붙인다(`buildSystemPrompt`).
 1. **코치 원칙**
@@ -144,6 +155,7 @@ AI 요청마다 아래를 순서대로 이어 붙인다(`buildSystemPrompt`).
    - 칭찬은 한 문장으로 한다.
    - 확신이 낮은 해부학 지적에는 "(확인 필요)"를 붙인다.
    - 한국어 마크다운으로 쓰고, 링크·이미지·HTML은 쓰지 않는다.
+1-1. **Procreate 안내**(`PROCREATE_GUIDE`): 학습자가 iPad + Procreate로 그린다는 사실, 자주 쓰는 기능, 메뉴 위치가 확실하지 않으면 지어내지 않는다는 규칙. 공식 문서를 옮긴 것이 아니라 직접 쓴 메모다. 대화 이어가기 연결은 여기 대신 첫 턴에 보낸다(0.6.2).
 2. `## 학습 목표`: 프로젝트 `goal`이 있을 때만 넣는다.
 3. `## 그림체 설명`: 프로젝트 `styleDesc`가 있을 때만 넣는다.
 4. `## 기준 시트`: 3~5단계는 `styleSheet`, 6단계는 `mySheet`를 넣는다. 내용이 있을 때만 넣는다.
@@ -196,7 +208,8 @@ AI 코치로 쓸 **AI 연결**을 등록하고 관리한다. 연결 하나는 �
 5. **연결 삭제**: 확인을 받은 뒤 지운다. 기본 연결을 지우면 남은 연결 중 첫 번째가 기본이 된다.
 6. **지원이 끝난 플랫폼의 연결**(옛 버전의 Claude, DeepSeek, 로컬 LLM 등): "이제 지원하지 않는 플랫폼"이라고 표시하고 **삭제만** 할 수 있다.
 7. **첫 방문 안내**: 연결이 0개면 환영 안내를 보여 준다.
-8. **키 보관 안내**를 항상 보여 준다. 키는 IndexedDB에 평문으로 저장되고, 공용 PC에서는 쓰지 말고, 사용량 한도를 건 전용 키를 쓰라는 내용이다.
+8. **대화 이어가기**: Gemini를 고르면 체크박스("대화 이어가기 (Google 서버에 저장)")와 저장 기간(55일/1일) 경고가 보인다. 다른 플랫폼에선 숨기고 꺼진 값으로 저장한다. 연결 카드에 "대화" 줄로 상태를 보여 준다. 규격은 0.6.2.
+9. **키 보관 안내**를 항상 보여 준다. 키는 IndexedDB에 평문으로 저장되고, 공용 PC에서는 쓰지 말고, 사용량 한도를 건 전용 키를 쓰라는 내용이다.
 
 ### 입력 값
 
@@ -540,9 +553,9 @@ AI 코치로 쓸 **AI 연결**을 등록하고 관리한다. 연결 하나는 �
 |---|---|
 | 파일 | JSON이어야 한다. `app === "drawing-coach"`, `version === 1`. `connections`, `projects`, `images`, `records`는 배열이어야 한다 |
 | id 공통 | 문자열 `^[\w-]{1,64}$`. 어긋나면 거절 |
-| 연결 | **지원하지 않는 플랫폼의 연결은 빼고** 나머지를 불러온다(`toString` 같은 상속 키와 배열도 뺀다). 필드: 이름 200자, 모델·이미지 모델 200자, 키·Base URL 1,000자 |
+| 연결 | **지원하지 않는 플랫폼의 연결은 빼고** 나머지를 불러온다(`toString` 같은 상속 키와 배열도 뺀다). 필드: 이름 200자, 모델·이미지 모델 200자, 키·Base URL 1,000자, `session`은 항상 `false`로 들어온다(서버 저장을 파일이 켜지 못하게) |
 | 연결 Base URL | 플랫폼 공식 주소와 **출처(origin)가 같을 때만** 그대로 두고, 아니면 공식 주소로 되돌린다(남이 준 백업이 키를 다른 서버로 보내게 만들지 못하도록) |
-| 프로젝트 | 이름 200자(비면 "이름 없는 프로젝트"), 목표·설명 5,000자, 시트 200,000자, `done`은 1~6 각각 `true`일 때만 참. `connectionId`는 불러온 연결을 가리킬 때만 두고, 아니면 `null` |
+| 프로젝트 | (`session` 대화 id는 받지 않는다: 키와 서버 기록에 묶인 값이라) 이름 200자(비면 "이름 없는 프로젝트"), 목표·설명 5,000자, 시트 200,000자, `done`은 1~6 각각 `true`일 때만 참. `connectionId`는 불러온 연결을 가리킬 때만 두고, 아니면 `null` |
 | 이미지 | `dataUrl`이 `data:image/(png\|jpeg\|webp\|gif);base64,…`일 때만 받는다(SVG·외부 URL 거절). 존재하는 프로젝트를 가리켜야 하고, `step`은 1~6 정수, `kind`는 20자 |
 | 기록 | 존재하는 프로젝트, `step` 1~6, `text`·`prompt` 200,000자(문자열이 아니면 빈 값), `imageIds`는 id 형식 문자열만, `meta`는 `subject`·`originalId`·`assignmentId`(200자)와 `score`(0~10으로 자름)만, `model` 300자 |
 | meta | `defaultConnectionId`만, 그리고 불러온 연결을 가리킬 때만 |
@@ -550,6 +563,7 @@ AI 코치로 쓸 **AI 연결**을 등록하고 관리한다. 연결 하나는 �
 
 ## 부록 B. 현재 범위 밖·제약
 - **이미지 생성**: 4·5단계에서만, 버튼을 누를 때 1장씩. 레퍼런스 이미지를 함께 보내는 방식, 여러 장, 편집은 아직 없다. 코치 대화의 원칙("대신 그려 주지 않는다")은 그대로이고, 생성은 따라 그릴 연습 재료에 한정한다.
+- **대화 이어가기**: Gemini만(OpenAI·xAI의 `previous_response_id`는 아직 연결하지 않았다). 서버가 대화를 보관하므로 기본은 꺼짐이다. 이어 가도 앞선 입력 토큰은 매번 과금된다(절약이 아니라 연속성이 목적). 대화를 지운 기록 카드는 서버 대화에서 지워지지 않는다. 프로젝트의 대화 기록을 Google 서버에서 지우는 기능은 없다(AI Studio 로그 화면에서 지운다).
 - **xAI**: OpenAI 호환 `/chat/completions`로 부른다. xAI 문서는 이 엔드포인트를 레거시로 분류하고 Responses API를 권장한다.
 - **한 기기·한 브라우저 전용**: 동기화는 없다. 기기를 옮기려면 백업 파일을 써야 한다.
 - **API 키**: IndexedDB에 평문으로 저장된다. 공용 기기에서는 쓰지 않는다.
