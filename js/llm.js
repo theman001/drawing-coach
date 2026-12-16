@@ -349,8 +349,9 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
     // 404 "Requested entity was not found." (checked live 2026-12-16): neither names the interaction, so any 404/400
     // on a continued chat gets one fresh start. If that fails too, its error is what the user sees (the cause was
     // not the old id) and the saved chat stays. Key problems (401/403), limits and outages are never retried.
-    // OpenAI names the cause (previous_response_not_found); a 400 context_length_exceeded or a bad image must not drop the chat.
-    const lost = format === 'responses' ? e.apiCode === 'previous_response_not_found' : ['not_found', 'bad_request'].includes(e.code);
+    // OpenAI names the cause (checked live: a deleted id gives previous_response_not_found, an id it never stored gives
+    // previous_response_not_persisted); a 400 context_length_exceeded or a bad image must not drop the chat.
+    const lost = format === 'responses' ? ['previous_response_not_found', 'previous_response_not_persisted'].includes(e.apiCode) : ['not_found', 'bad_request'].includes(e.code);
     if (!previousId || !lost) throw e;
     r = await run('');
     session.onReset?.();

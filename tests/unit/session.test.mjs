@@ -283,7 +283,7 @@ test('OpenAI: 세션 옵션이 없으면(그림 지시문·연결 테스트) 기
 });
 
 // ---------- 보안 점검 반영 (OpenAI) ----------
-test('OpenAI: previous_response_not_found만 새 대화로 다시 보낸다. context_length_exceeded·이미지 오류(400)는 다시 보내지 않는다', async () => {
+test('OpenAI: 이어 갈 수 없는 id(previous_response_not_found·previous_response_not_persisted)만 새 대화로 다시 보낸다. context_length_exceeded·이미지 오류(400)는 다시 보내지 않는다', async () => {
   for (const [code, message] of [['context_length_exceeded', 'Input too long'], ['invalid_value', "Invalid 'input[0].content[0].image_url'."], [undefined, 'bad']]) {
     const { sent } = await withFetch([json({ error: { message, type: 'invalid_request_error', code } }, 400)], async () => {
       await assert.rejects(callLLM(oai(), { text: 'q' }, { session: sess({ previousId: 'resp_A', onReset: () => assert.fail('알리면 안 돼요') }) }));
@@ -317,4 +317,14 @@ test('OpenAI: 생각 요약·거절(refusal)만 오는 스트림은 화면에 �
     await assert.rejects(callLLM(oai(), { text: 'q' }, { onDelta: (t) => seen.push(t), session: sess() }), (e) => e.code === 'empty');
   });
   assert.deepEqual(seen, []);
+});
+
+// 실제 OpenAI (2026-12-16): 지워진 id → previous_response_not_found, 모양만 그럴듯한 모르는 id → previous_response_not_persisted
+test('OpenAI: previous_response_not_persisted(400)도 새 대화로 한 번 다시 보낸다', async () => {
+  const { sent, result } = await withFetch([
+    json({ error: { message: "Previous response with id 'resp_OLD' was not persisted and cannot be continued with store=true.", type: 'invalid_request_error', param: 'previous_response_id', code: 'previous_response_not_persisted' } }, 400),
+    json(msg('resp_NEW', '새 대화 답')),
+  ], () => callLLM(oai(), { text: '질문' }, { session: sess({ previousId: 'resp_OLD' }) }));
+  assert.equal(result, '새 대화 답');
+  assert.equal(sent.length, 2);
 });
