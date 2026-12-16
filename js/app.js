@@ -1,4 +1,5 @@
 import { initLightbox, pruneUrls } from './images.js';
+import { icon } from './icons.js';
 import { h } from './ui.js';
 import { getAll, getMeta } from './db.js';
 import { homeView } from './views/home.js';
@@ -58,6 +59,30 @@ async function render({ keepScroll = false } = {}) {
   if (keepScroll) window.scrollTo(0, y);
   else { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
 }
+
+// 화면 모드 버튼: 시스템(기본) → 라이트 → 다크 → 시스템. 시스템이면 저장값을 지우고 시스템 설정을 따른다.
+const MODES = [['system', '시스템 설정', 'monitor'], ['light', '라이트', 'sun'], ['dark', '다크', 'moon']];
+const themeBtn = document.getElementById('theme-toggle');
+function showTheme() {
+  const cur = document.documentElement.dataset.theme || 'system';
+  const [, label, ic] = MODES.find(([m]) => m === cur);
+  const next = MODES[(MODES.findIndex(([m]) => m === cur) + 1) % MODES.length][1];
+  themeBtn.replaceChildren(icon(ic, { size: 18 }), h('span', { class: 'theme-label' }, label));
+  themeBtn.title = `화면 모드: ${label} (누르면 ${next})`;
+  themeBtn.setAttribute('aria-label', `화면 모드: ${label}. 누르면 ${next}로 바뀌어요`);
+  // 주소창 색은 시스템을 따르다가, 직접 고르면 그 모드 색으로 고정한다
+  document.querySelectorAll('meta[name=theme-color]').forEach((m) => {
+    m.content = cur === 'system' ? (m.media?.includes('dark') ? '#191c22' : '#ffffff') : cur === 'dark' ? '#191c22' : '#ffffff';
+  });
+}
+themeBtn.addEventListener('click', () => {
+  const cur = document.documentElement.dataset.theme || 'system';
+  const [next] = MODES[(MODES.findIndex(([m]) => m === cur) + 1) % MODES.length];
+  if (next === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = next;
+  try { next === 'system' ? localStorage.removeItem('drawing-coach-theme') : localStorage.setItem('drawing-coach-theme', next); } catch { /* 저장 못 해도 이번 방문엔 적용된다 */ }
+  showTheme();
+});
+showTheme();
 
 initLightbox();
 window.addEventListener('hashchange', () => render());

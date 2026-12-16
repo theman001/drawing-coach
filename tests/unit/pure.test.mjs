@@ -1,5 +1,6 @@
 // Pure-logic checks that run in plain Node: node --test "tests/unit/*.test.mjs"
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
@@ -244,4 +245,13 @@ test('parseBackup: 레퍼런스 보충 필드(fillRefs, 이미지 fill)는 true�
   }));
   assert.deepEqual(r.projects.map((p) => p.fillRefs), [true, false]);
   assert.deepEqual(r.images.map((i) => i.fill), [true, false]);
+});
+
+test('tokens.css: 시스템 다크 블록과 직접 고른 다크 블록의 값이 같다', () => {
+  const css = readFileSync(new URL('../../css/tokens.css', import.meta.url), 'utf8');
+  const vars = (re) => [...css.match(re)[1].matchAll(/(--[\w-]+|color-scheme):\s*([^;]+);/g)].map((m) => `${m[1]}:${m[2].trim()}`).sort();
+  const media = vars(/prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{([^}]*)\}/);
+  const picked = vars(/:root\[data-theme="dark"\] \{([^}]*)\}/);
+  assert.ok(media.length > 30);
+  assert.deepEqual(picked, media);
 });

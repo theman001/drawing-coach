@@ -1,6 +1,6 @@
 import { byProject, get } from '../db.js';
 import { icon } from '../icons.js';
-import { imageUrl } from '../images.js';
+import { imageUrl, toJpeg } from '../images.js';
 import { escapeHtml, md } from '../markdown.js';
 import { KIND_LABEL, STEPS } from '../steps.js';
 import { fmtDate, h, section, toast } from '../ui.js';
@@ -96,11 +96,32 @@ function reportCss() {
   return out.join('\n').replace(/<\/style/gi, '');
 }
 
+/** 그림 크기 선택지: [긴 변 px(0 = 저장된 그대로), JPEG 품질, 이름]. 저장된 그림은 이미 긴 변 1568px JPEG다. */
+export const LEVELS = {
+  original: [0, 0, '원본 그대로 (가장 큼)'],
+  balanced: [1000, 0.8, '균형 (긴 변 1000px)'],
+  small: [640, 0.7, '작게 (긴 변 640px)'],
+};
+
+/** The image as a data URL at the chosen level; never bigger than the stored one (a small picture stays as it is). */
+async function inline(img, [side, quality]) {
+  if (!side) return dataUrl(img.blob);
+  try {
+    const { blob } = await toJpeg(img.blob, side, quality);
+    return dataUrl(blob.size < img.blob.size ? blob : img.blob);
+  } catch { return dataUrl(img.blob); } // 줄이지 못하는 그림은 그대로 담는다
+}
+
 /** One standalone HTML file: the report DOM with every image inlined as a data URL. */
-export async function reportHtml(project, images, records) {
+export async function reportHtml(project, images, records, level = 'balanced') {
   const root = buildReport(project, images, records);
   const byId = new Map(images.map((i) => [i.id, i]));
-  for (const im of root.querySelectorAll('img[data-img]')) im.src = await dataUrl(byId.get(im.dataset.img).blob);
+  const done = new Map(); // 같은 그림이 여러 곳에 나와도 한 번만 줄인다
+  for (const im of root.querySelectorAll('img[data-img]')) {
+    const id = im.dataset.img;
+    if (!done.has(id)) done.set(id, await inline(byId.get(id), LEVELS[level] || LEVELS.balanced));
+    im.src = done.get(id);
+  }
   const body = new XMLSerializer().serializeToString(root); // not outerHTML: the app keeps HTML-string APIs in markdown.js only
   return `<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
     + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><meta name="referrer" content="no-referrer">`
@@ -115,23 +136,27 @@ export async function reportView([id]) {
   if (!project) return section('프로젝트를 찾을 수 없어요', h('a', { href: '#/projects', class: 'btn' }, icon('arrow-left', { size: 18 }), '작업대로'));
   const [images, records] = await Promise.all([byProject('images', id), byProject('records', id)]);
   const status = h('span', { class: 'muted small', role: 'status' });
+  const level = h('select', { id: 'report-size', 'aria-label': '다운로드할 그림 크기' }, Object.entries(LEVELS).map(([k, [, , name]]) => h('option', { value: k }, name)));
+  level.value = 'balanced';
   const btn = h('button', { type: 'button', class: 'btn primary', onclick: async () => {
     btn.disabled = true;
     status.textContent = '그림을 문서에 담는 중…';
     try {
-      const url = URL.createObjectURL(new Blob([await reportHtml(project, images, records)], { type: 'text/html' }));
+      const file = new Blob([await reportHtml(project, images, records, level.value)], { type: 'text/html' });
+      const url = URL.createObjectURL(file);
       const a = h('a', { href: url, download: `${safeName(project.name)}-성장기록.html` });
       document.body.append(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       status.textContent = '';
-      toast('성장 기록을 내려받았어요. 인터넷 없이도 열려요.', 'success');
+      toast(`성장 기록을 내려받았어요 (${(file.size / 1048576).toFixed(1)}MB). 인터넷 없이도 열려요.`, 'success');
     } catch (e) {
       status.textContent = `내려받지 못했어요: ${e.message}`;
     } finally { btn.disabled = false; }
   } }, '다운로드 (HTML 한 파일)');
   return h('div', { class: 'stack' },
-    h('div', { class: 'row report-bar' }, h('a', { href: `#/project/${id}/6`, class: 'back' }, icon('arrow-left', { size: 16 }), '6단계로'), btn, status),
+    h('div', { class: 'row report-bar' }, h('a', { href: `#/project/${id}/6`, class: 'back' }, icon('arrow-left', { size: 16 }), '6단계로'),
+      h('label', { class: 'report-size' }, h('span', { class: 'muted small' }, '그림 크기'), level), btn, status),
     buildReport(project, images, records));
 }

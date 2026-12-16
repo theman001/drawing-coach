@@ -487,3 +487,10 @@ details.adv summary { cursor: pointer; min-height: var(--touch); display: flex; 
 .rp-trend { margin-bottom: var(--sp-3); }
 .rp-row { display: grid; grid-template-columns: 32px 1fr 28px; align-items: center; gap: var(--sp-3); font-size: var(--fs-small); }
 .rp-row progress { width: 100%; height: 8px; }
+
+/* ---------- 화면 모드 버튼 (헤더) ---------- */
+.theme-btn { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: 0 var(--sp-3); border: 1px solid var(--c-line); border-radius: var(--r-pill); background: none; color: var(--c-ink-2); font: inherit; font-size: var(--fs-small); cursor: pointer; white-space: nowrap; }
+.theme-btn:hover { color: var(--c-ink); border-color: var(--c-line-strong); }
+@media (max-width: 720px) { .theme-label { display: none; } .theme-btn { min-width: 44px; min-height: 44px; justify-content: center; } }
+.report-size { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
+.report-size select { width: auto; }

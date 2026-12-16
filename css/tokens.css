@@ -95,8 +95,9 @@
 :root { word-break: keep-all; overflow-wrap: anywhere; }
 
 /* 다크 테마: 핸드오프의 제안값(미검증)에 상태색을 보강했다. 스크린샷으로 대비를 확인한 값이다. */
+/* 직접 고른 모드(html[data-theme], js/theme-init.js)가 시스템 설정보다 우선한다. 아래 두 블록은 같은 값이니 고칠 때 같이 고친다(tests/unit/pure.test.mjs가 같은지 검사). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --c-bg: #111318;
     --c-surface: #191C22;
@@ -134,4 +135,42 @@
     --shadow-raised: none;
   }
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --c-bg: #111318;
+  --c-surface: #191C22;
+  --c-surface-muted: #22262E;
+  --c-surface-sunken: #15181D;
+  --c-ink: #F1F3F7;
+  --c-ink-2: #D2D6DE;
+  --c-ink-3: #B4BAC6;
+  --c-ink-4: #9AA1AF;
+  --c-line: #2A2F38;
+  --c-line-strong: #3A404B;
+  --c-line-dashed: #4A5160;
+  --c-accent: #5B82FF;
+  --c-accent-hover: #7D9CFF;
+  --c-accent-soft: #1E2A4D;
+  --c-accent-softer: #18203A;
+  --c-accent-mid: #3E5BB5;
+  --c-marker: #5C4E12;
+  --c-marker-soft: #2E2814;
+  --c-ok: #3DBE7A;
+  --c-ok-text: #5ED394;
+  --c-ok-soft: #16301F;
+  --c-warn-text: #F0B27A;
+  --c-warn-text-2: #F0B27A;
+  --c-warn-soft: #3A2A1A;
+  --c-warn-softer: #2E2218;
+  --c-warn-line: #6B4A2A;
+  --c-danger: #FF8A80;
+  --c-danger-line: #7A3A35;
+  --c-danger-soft: #3A1E1B;
+  --c-inverse: #2A2F38;
+  --c-inverse-ink-2: #C3C8D2;
+  --c-on-accent: #0B1330;
+  --c-on-inverse: #F1F3F7;
+  --shadow-raised: none;
+}
+:root[data-theme="light"] { color-scheme: light; }
 @media (max-width: 640px) { :root { --gutter: 16px; } }

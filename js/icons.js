@@ -7,6 +7,9 @@ const C = (cx, cy, r) => ['circle', { cx, cy, r }];
 const R = (x, y, width, height, rx) => ['rect', { x, y, width, height, rx }];
 
 const SHAPES = {
+  sun: [C(12, 12, 4), P('M12 3v2'), P('M12 19v2'), P('M3 12h2'), P('M19 12h2'), P('M5.6 5.6l1.4 1.4'), P('M17 17l1.4 1.4'), P('M5.6 18.4L7 17'), P('M17 7l1.4-1.4')],
+  moon: [P('M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z')],
+  monitor: [R(3, 4, 18, 12, 2), P('M8 20h8'), P('M12 16v4')],
   pencil: [P('M4 20l1-4L16.5 4.5a2 2 0 0 1 3 0l0 0a2 2 0 0 1 0 3L8 19z'), P('M14.5 6.5l3 3')],
   'pencil-off': [P('M4 20l1-4L16.5 4.5a2 2 0 0 1 3 0a2 2 0 0 1 0 3L8 19z'), P('M3 3l18 18')],
   'arrow-right': [P('M5 12h14'), P('M13 6l6 6-6 6')],

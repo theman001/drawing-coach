@@ -132,3 +132,33 @@ test('성장 기록 다운로드: 프로젝트명·목표·시트·AI 답장 속
   expect(dom.title).toContain('<script>'); // <title> 안에서도 글자
   expect(dom.h1).toContain('<script>');
 });
+
+test('성장 기록 압축: 그림 크기를 고르면 파일이 작아지고 그림 해상도가 그 크기 이하이며, 기본은 균형이다', async ({ page }) => {
+  await mockLLM(page);
+  await addConnection(page, { provider: 'openai' });
+  const id = await createProject(page, '압축', '');
+  await page.goto(`/#/project/${id}/1`);
+  await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 2, { w: 2400, h: 1800 })); // 저장될 때 긴 변 1568px로 줄어든다
+  await expect(page.locator('.thumb-wrap')).toHaveCount(2);
+  await page.goto(`/#/project/${id}/report`);
+  await expect(page.locator('#report-size')).toHaveValue('balanced');
+  const sizes = {};
+  for (const level of ['original', 'balanced', 'small']) {
+    await page.selectOption('#report-size', level);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /다운로드/ }).click()]);
+    const html = await (await import('node:fs/promises')).readFile(await download.path(), 'utf8');
+    const dims = await page.evaluate(async (src) => {
+      const d = new DOMParser().parseFromString(src, 'text/html');
+      const out = [];
+      for (const im of d.querySelectorAll('img')) { const x = new Image(); x.src = im.src; await x.decode(); out.push(Math.max(x.naturalWidth, x.naturalHeight)); }
+      return out;
+    }, html);
+    sizes[level] = { bytes: html.length, side: Math.max(...dims) };
+    await expect(page.locator('.toast', { hasText: 'MB' }).last()).toBeVisible();
+  }
+  expect(sizes.original.side).toBe(1568);
+  expect(sizes.balanced.side).toBeLessThanOrEqual(1000);
+  expect(sizes.small.side).toBeLessThanOrEqual(640);
+  expect(sizes.balanced.bytes).toBeLessThan(sizes.original.bytes);
+  expect(sizes.small.bytes).toBeLessThan(sizes.balanced.bytes);
+});

@@ -4,13 +4,13 @@ import { put } from './db.js';
 const MAX_SIDE = 1568;
 
 /** Decode any browser-readable image, shrink to ≤1568px long side, flatten on white, encode JPEG 0.9. */
-export async function toJpeg(file) {
+export async function toJpeg(file, maxSide = MAX_SIDE, quality = 0.9) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.max(1, Math.round(img.naturalWidth * scale));
     const hgt = Math.max(1, Math.round(img.naturalHeight * scale));
     const canvas = Object.assign(document.createElement('canvas'), { width: w, height: hgt });
@@ -18,7 +18,7 @@ export async function toJpeg(file) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, hgt);
     ctx.drawImage(img, 0, 0, w, hgt);
-    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.9));
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
     if (!blob) throw new Error('encode');
     return { blob, width: w, height: hgt };
   } catch {

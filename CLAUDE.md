@@ -22,6 +22,7 @@ css/style.css         전체 스타일 (헤더, 버튼, 카드, 스테퍼, 코�
 fonts/                IBM Plex 자체 호스팅 (fonts.css + files/*.woff2 + 라이선스, 다시 만드는 법은 fonts/README.md)
 js/app.js             해시 라우터: #/settings #/projects #/project/:id/:step #/data
 js/icons.js           인라인 stroke SVG 아이콘 icon(name) (이모지 대신. createElementNS로 만든다)
+js/theme-init.js      화면 모드(light/dark) 저장값을 첫 그림 전에 html[data-theme]로 거는 일반 스크립트 (버튼은 app.js)
 js/ui.js              h() DOM 헬퍼, toast, filePicker(드래그 앤 드롭), uid
 js/db.js              IndexedDB: connections / projects / images / records / meta
 js/llm.js             PROVIDERS(OpenAI·Gemini·xAI, 플랫폼마다 추론/이미지 생성 모델 목록) + callLLM(cfg, {system, text, images}, {onDelta, session}) + generateImage(cfg, {prompt}) + 오류 번역. Gemini(Interactions)·OpenAI·xAI(Responses) 연결은 코치 호출을 프로젝트마다 서버 대화 하나에 이어 간다(canSession, docs/spec.md 0.6.2)
