@@ -29,7 +29,8 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 /** Text of the user turn, whatever the wire format. */
 export function promptOf(body) {
   // Gemini Interactions: input is text or [parts]; OpenAI Responses: text or [{role, content:[parts]}]
-  if (body?.input) return typeof body.input === 'string' ? body.input : body.input.flatMap((p) => p.content ?? [p]).map((p) => p.text || '').join('');
+  // (xAI also puts a {role:'system'} item first; it is not the user's turn)
+  if (body?.input) return typeof body.input === 'string' ? body.input : body.input.filter((p) => p.role !== 'system').flatMap((p) => typeof p.content === 'string' ? [{ text: p.content }] : p.content ?? [p]).map((p) => p.text || '').join('');
   const last = body?.messages?.at(-1)?.content ?? body?.contents?.at(-1)?.parts;
   return typeof last === 'string' ? last : (last || []).map((p) => p.text || '').join('');
 }
@@ -38,6 +39,8 @@ export function promptOf(body) {
 export function systemOf(body) {
   if (typeof body?.system_instruction === 'string') return body.system_instruction; // Gemini Interactions
   if (typeof body?.instructions === 'string') return body.instructions; // OpenAI Responses
+  const item = Array.isArray(body?.input) && body.input.find((p) => p.role === 'system'); // xAI Responses
+  if (item) return item.content;
   if (body?.system_instruction) return body.system_instruction.parts[0].text;
   return body?.messages?.find((m) => m.role === 'system')?.content || '';
 }

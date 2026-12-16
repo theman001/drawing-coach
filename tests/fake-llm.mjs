@@ -136,10 +136,16 @@ export function startFakeLLM(port = 4174, host = '127.0.0.1') {
       return json(res, 200, { id: 'fake', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: cannedReply(text) }, finish_reason: 'stop' }] }, cors);
     }
     if (path.endsWith('/responses')) {
+      const xai = path.startsWith('/xai/'); // xAI quirks (checked live 2026-12-16): no instructions with previous_response_id, 404 for an unknown id
+      if (xai && body.instructions && body.previous_response_id)
+        return json(res, 400, { code: '400', error: 'Argument not supported: instructions and previous_response_id together' }, cors);
       if (body.previous_response_id && !chats.has(body.previous_response_id))
-        return json(res, 400, { error: { message: `Previous response with id '${body.previous_response_id}' not found.`, type: 'invalid_request_error', param: 'previous_response_id', code: 'previous_response_not_found' } }, cors);
+        return json(res, xai ? 404 : 400, xai
+          ? { code: 'not-found', error: `Response with id=${body.previous_response_id} not found` }
+          : { error: { message: `Previous response with id '${body.previous_response_id}' not found.`, type: 'invalid_request_error', param: 'previous_response_id', code: 'previous_response_not_found' } }, cors);
       const input = body.input;
-      const text = typeof input === 'string' ? input : (input || []).flatMap((m) => m.content || []).filter((p) => p.type === 'input_text').map((p) => p.text).join('');
+      const parts = (m) => (typeof m.content === 'string' ? [{ type: 'input_text', text: m.role === 'system' ? '' : m.content }] : m.content || []);
+      const text = typeof input === 'string' ? input : (input || []).flatMap(parts).filter((p) => p.type === 'input_text').map((p) => p.text).join('');
       const id = `resp_${++seq}`;
       chats.add(id);
       if (body.stream === true) return sse(res, 'responses', cannedReply(text), cors, pace, id);

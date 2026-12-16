@@ -24,7 +24,7 @@ js/app.js             해시 라우터: #/settings #/projects #/project/:id/:ste
 js/icons.js           인라인 stroke SVG 아이콘 icon(name) (이모지 대신. createElementNS로 만든다)
 js/ui.js              h() DOM 헬퍼, toast, filePicker(드래그 앤 드롭), uid
 js/db.js              IndexedDB: connections / projects / images / records / meta
-js/llm.js             PROVIDERS(OpenAI·Gemini·xAI, 플랫폼마다 추론/이미지 생성 모델 목록) + callLLM(cfg, {system, text, images}, {onDelta, session}) + generateImage(cfg, {prompt}) + 오류 번역. Gemini(Interactions)·OpenAI(Responses) 연결은 코치 호출을 프로젝트마다 서버 대화 하나에 이어 간다(canSession, docs/spec.md 0.6.2)
+js/llm.js             PROVIDERS(OpenAI·Gemini·xAI, 플랫폼마다 추론/이미지 생성 모델 목록) + callLLM(cfg, {system, text, images}, {onDelta, session}) + generateImage(cfg, {prompt}) + 오류 번역. Gemini(Interactions)·OpenAI·xAI(Responses) 연결은 코치 호출을 프로젝트마다 서버 대화 하나에 이어 간다(canSession, docs/spec.md 0.6.2)
 js/steps.js           ★ 6단계 정의, 코치 원칙, 시스템/사용자 프롬프트, 점수 파서 (한 파일에 모음)
 js/markdown.js        AI 응답용 안전 마크다운 렌더러 (innerHTML은 여기서만)
 js/images.js          JPEG 변환(긴 변 1568px, 품질 0.9, 흰 배경), object URL 캐시, 라이트박스
@@ -35,7 +35,7 @@ scripts/serve.mjs     개발·테스트용 정적 서버 (node만 있으면 됨)
 scripts/make-icons.mjs 개발용: Playwright Chromium canvas로 아이콘 PNG를 그린다 (도형만, 이모지 금지)
 tests/unit/           Node 내장 테스트 (마크다운, 점수 파서, 백업 검증, 시스템 프롬프트)
 tests/e2e/            Playwright 스펙 (Chromium 데스크톱 + WebKit iPad)
-tests/fake-llm.mjs    OpenAI(xAI 포함)/Gemini 형식을 흉내 내는 가짜 LLM 서버 (CORS 포함)
+tests/fake-llm.mjs    OpenAI(xAI 포함)/Gemini 형식을 흉내 내는 가짜 LLM 서버 (CORS 포함, `/xai/…` 경로는 xAI 방식 오류)
 _headers              Cloudflare Pages 보안 헤더 (frame-ancestors 등 메타로 못 거는 것)
 ```
 

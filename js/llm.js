@@ -22,8 +22,8 @@ export const PROVIDERS = {
     models: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash'],
     imageModels: ['gemini-nano-banana-3', 'gemini-3-pro-image', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image'],
   },
-  // ponytail: xAI through its OpenAI-compatible /chat/completions, which its docs now call legacy
-  // ("new integrations should use Responses"); add a /v1/responses format if xAI drops it.
+  // ponytail: xAI one-shot calls (connection test, image briefs) use its OpenAI-compatible /chat/completions, which its docs now call legacy;
+  // the coach chat uses /responses (session). Move the one-shots there too if xAI drops chat/completions.
   xai: {
     label: 'xAI (Grok)', format: 'openai', base: 'https://api.x.ai/v1',
     models: ['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3', 'grok-4.20-0309-reasoning'],
@@ -88,20 +88,26 @@ BUILD.interactions = ({ base, cfg, system, text, imgs, stream, previousId }) => 
   },
 });
 
-BUILD.responses = ({ base, cfg, system, text, imgs, stream, previousId }) => ({
-  url: `${base}/responses`,
-  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
-  body: {
-    model: cfg.model,
-    ...(system ? { instructions: system } : {}), // applies to this request only, so it goes out every turn
-    input: imgs.length
-      ? [{ role: 'user', content: [{ type: 'input_text', text }, ...imgs.map((i) => ({ type: 'input_image', image_url: `data:${i.mime};base64,${i.data}` }))] }]
-      : text,
-    ...(previousId ? { previous_response_id: previousId } : {}),
-    store: true,
-    ...(stream ? { stream: true } : {}),
-  },
-});
+BUILD.responses = ({ base, cfg, system, text, imgs, stream, previousId }) => {
+  const user = imgs.length
+    ? [{ type: 'input_text', text }, ...imgs.map((i) => ({ type: 'input_image', image_url: `data:${i.mime};base64,${i.data}` }))]
+    : text;
+  // xAI rejects `instructions` together with previous_response_id (400, checked live 2026-12-16) but takes a system item in `input`.
+  const xai = cfg.provider === 'xai' && system;
+  return {
+    url: `${base}/responses`,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+    body: {
+      model: cfg.model,
+      ...(system && !xai ? { instructions: system } : {}), // applies to this request only, so it goes out every turn
+      input: xai ? [{ role: 'system', content: system }, { role: 'user', content: user }]
+        : imgs.length ? [{ role: 'user', content: user }] : text,
+      ...(previousId ? { previous_response_id: previousId } : {}),
+      store: true,
+      ...(stream ? { stream: true } : {}),
+    },
+  };
+};
 
 const PARSE = {
   openai: (j) => {
@@ -287,12 +293,13 @@ const baseOf = (cfg, prov) => (cfg.baseUrl || prov.base).trim().replace(/\/+$/, 
 export const SESSION_KEEP = {
   gemini: ['Google', '유료 키는 55일, 무료 키는 1일', 'Google AI Studio의 로그 화면에서 지워요'],
   openai: ['OpenAI', '30일', 'OpenAI 대시보드의 로그에서 지워요'],
+  xai: ['xAI', '30일', 'xAI는 API로만 지울 수 있어요'],
 };
 
-/** The server-side-chat API a connection uses, or null (xAI and others send every turn on its own). */
-const sessionFormat = (cfg) => (cfg?.provider === 'openai' ? 'responses' : providerOf(cfg?.provider)?.format === 'gemini' ? 'interactions' : null);
+/** The server-side-chat API a connection uses, or null (others send every turn on their own). */
+const sessionFormat = (cfg) => (cfg?.provider === 'openai' || cfg?.provider === 'xai' ? 'responses' : providerOf(cfg?.provider)?.format === 'gemini' ? 'interactions' : null);
 
-/** True when this connection keeps the coach chat on the platform's server (Gemini Interactions, OpenAI Responses). Always on for those. */
+/** True when this connection keeps the coach chat on the platform's server (Gemini Interactions, OpenAI and xAI Responses). Always on for those. */
 export const canSession = (cfg) => !!sessionFormat(cfg);
 
 /**
@@ -351,7 +358,8 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
     // not the old id) and the saved chat stays. Key problems (401/403), limits and outages are never retried.
     // OpenAI names the cause (checked live: a deleted id gives previous_response_not_found, an id it never stored gives
     // previous_response_not_persisted); a 400 context_length_exceeded or a bad image must not drop the chat.
-    const lost = format === 'responses' ? ['previous_response_not_found', 'previous_response_not_persisted'].includes(e.apiCode) : ['not_found', 'bad_request'].includes(e.code);
+    // xAI answers an unknown or deleted id with 404 {code:'not-found'} (checked live); a wrong model name is a 404 too, so that restart fails the same way and its error shows.
+    const lost = format === 'responses' ? cfg.provider === 'xai' ? e.code === 'not_found' : ['previous_response_not_found', 'previous_response_not_persisted'].includes(e.apiCode) : ['not_found', 'bad_request'].includes(e.code);
     if (!previousId || !lost) throw e;
     r = await run('');
     session.onReset?.();

@@ -109,7 +109,7 @@ export async function settingsView(_, ctx) {
     select.replaceChildren(...[...new Set([...list, saved].filter(Boolean))].map((m) => h('option', { value: m }, m)));
     select.value = saved || list[0];
   };
-  // Gemini·OpenAI는 프로젝트마다 대화 하나를 그 플랫폼 서버에 두고 이어 간다. 선택이 아니라서 끄는 칸은 없고, 알리기만 한다.
+  // Gemini·OpenAI·xAI는 프로젝트마다 대화 하나를 그 플랫폼 서버에 두고 이어 간다. 선택이 아니라서 끄는 칸은 없고, 알리기만 한다.
   const sessionHint = h('p', { class: 'hint session-hint' });
   const syncSession = () => {
     const k = SESSION_KEEP[f.provider.value];

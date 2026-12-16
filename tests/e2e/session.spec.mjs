@@ -18,7 +18,7 @@ async function ready(page, conn) {
   return id;
 }
 
-test('설정: 체크박스는 없고, Gemini·OpenAI를 고르면 서버 저장 안내(기간·그림 포함·앱에서 못 지움)가 보이고 xAI엔 없다', async ({ page }) => {
+test('설정: 체크박스는 없고, Gemini·OpenAI·xAI를 고르면 서버 저장 안내(기간·그림 포함·앱에서 못 지움)가 보인다', async ({ page }) => {
   await page.goto('/#/settings');
   await expect(page.locator('#conn-session')).toHaveCount(0);
   const hint = page.locator('.session-hint');
@@ -31,7 +31,8 @@ test('설정: 체크박스는 없고, Gemini·OpenAI를 고르면 서버 저장 
   await expect(hint).toContainText('보낸 그림');
   await expect(hint).toContainText('지울 수 없고');
   await page.locator('#conn-provider label:has(input[value="xai"])').click();
-  await expect(hint).toBeHidden();
+  await expect(hint).toContainText('xAI 서버');
+  await expect(hint).toContainText('30일');
 });
 
 test('OpenAI: /responses로 프로젝트마다 대화 하나. 첫 턴 안내문, 다음 턴 previous_response_id, 새 대화로 시작하면 다시 안내문', async ({ page }) => {
@@ -73,16 +74,43 @@ test('OpenAI: 이어 가던 응답 id를 서버가 모르면(400 previous_respon
   await expect(page.locator('.toast', { hasText: '새 대화로 시작했어요' })).toBeVisible();
 });
 
-test('xAI 연결은 세션 없이 기존 방식: chat/completions, Procreate 안내는 시스템 프롬프트에, 대화·저장 표시 없음', async ({ page }) => {
+test('xAI: /responses로 프로젝트마다 대화 하나. 시스템 프롬프트는 instructions 대신 input의 system 항목(previous_response_id와 같이 못 보내서)', async ({ page }) => {
   const calls = await mockLLM(page);
   await addConnection(page, { provider: 'xai' });
   const id = await createProject(page, 'xAI');
   await page.goto(`/#/project/${id}/5`);
-  await expect(page.locator('.session-keep')).toHaveCount(0);
+  await expect(page.locator('.session-keep')).toContainText('xAI 서버에 30일 저장돼요');
   await ask(page, '고양이');
-  expect(calls.at(-1).url).toContain('/chat/completions');
-  expect(systemOf(calls.at(-1).body)).toContain('Procreate');
-  await expect(page.locator('.session-note')).toHaveCount(0);
+  const first = calls.at(-1);
+  expect(first.url).toBe('https://api.x.ai/v1/responses');
+  expect(first.body.instructions).toBeUndefined();
+  expect(first.body.previous_response_id).toBeUndefined();
+  expect(systemOf(first.body)).toContain('코치');
+  expect(systemOf(first.body)).not.toContain('Procreate');
+  expect(promptOf(first.body)).toContain('Procreate');
+  await ask(page, '자전거');
+  const second = calls.at(-1);
+  expect(second.body.previous_response_id).toBe('resp_1');
+  expect(second.body.instructions).toBeUndefined();
+  expect(systemOf(second.body)).toContain('코치');
+  expect(promptOf(second.body)).not.toContain('Procreate');
+  await expect(page.locator('.session-note')).toContainText('대화 이어가는 중');
+});
+
+test('xAI: 이어 가던 응답을 서버가 모르면(404 not-found) 새 대화로 다시 보낸다', async ({ page }) => {
+  let lose = false;
+  const calls = await mockLLM(page, (body) => (lose && body.previous_response_id
+    ? { status: 404, body: { code: 'not-found', error: 'Response with id=resp_1 not found' } }
+    : '## 핵심 규칙 3개\n1. 외곽선'));
+  await addConnection(page, { provider: 'xai' });
+  const id = await createProject(page, 'xAI 만료');
+  await page.goto(`/#/project/${id}/5`);
+  await ask(page, '고양이');
+  lose = true;
+  await ask(page, '자전거');
+  lose = false;
+  expect(calls.slice(-2).map((c) => c.body.previous_response_id)).toEqual(['resp_1', undefined]);
+  await expect(page.locator('.toast', { hasText: '새 대화로 시작했어요' })).toBeVisible();
 });
 
 test('Gemini: 첫 턴에 안내문, 다음 턴엔 previous_interaction_id만; 새 대화로 시작하면 다시 안내문', async ({ page }) => {

@@ -95,7 +95,7 @@ AI는 **대신 그려 주지 않고** 관찰 포인트와 고치는 법만 알�
 | 플랫폼 | 기본 Base URL | 엔드포인트 | 인증 | 본문 |
 |---|---|---|---|---|
 | OpenAI | `https://api.openai.com/v1` | `POST {base}/chat/completions` | `Authorization: Bearer <키>` | `messages: [system, user]`. 이미지가 없으면 user `content`는 문자열이고, 있으면 `[{type:text}, {type:image_url, url:data:image/jpeg;base64,…}…]`. 스트리밍이면 `stream: true` |
-| xAI | `https://api.x.ai/v1` | `POST {base}/chat/completions` (OpenAI 호환) | `Authorization: Bearer <키>` | OpenAI와 같다 |
+| xAI | `https://api.x.ai/v1` | `POST {base}/chat/completions` (OpenAI 호환, 연결 테스트·그림 지시문만. 코치 호출은 0.6.2의 `/responses`) | `Authorization: Bearer <키>` | OpenAI와 같다 |
 | Gemini | `https://generativelanguage.googleapis.com/v1beta` | `POST {base}/models/{model}:generateContent`, 스트리밍이면 `:streamGenerateContent?alt=sse` | `x-goog-api-key: <키>` (URL에 넣지 않는다) | `system_instruction`, `contents: [{role:user, parts:[{text}, {inline_data:{mime_type, data}}…]}]` |
 
 - 모든 요청은 `referrerPolicy: no-referrer`, `credentials: omit`, `cache: no-store`로 보낸다.
@@ -136,16 +136,19 @@ AI는 **대신 그려 주지 않고** 관찰 포인트와 고치는 법만 알�
 - 타임아웃·`no-referrer`·`credentials: omit`·오류 번역·키 가림은 `callLLM`과 같다(공통 `send`). 404 문구는 **이미지 모델명**을 가리킨다. 스트리밍은 없다.
 - **응답 검증**: `Content-Length`가 4,500만을 넘으면 본문을 읽지 않는다. base64 길이 3,000만 자 초과·디코딩 실패·**매직 바이트가 PNG/JPEG/WebP가 아님**(SVG·GIF 포함)·**헤더의 해상도가 한 변 8,192px 또는 총 4,000만 픽셀 초과**(해상도 폭탄)·헤더를 못 읽음이면 디코딩 전에 버린다(`bad_image`). 서버가 말하는 MIME은 믿지 않는다. 이미지가 없으면(안전 필터 등) `empty` 오류.
 
-### 0.6.2 프로젝트당 대화 하나 (Gemini Interactions · OpenAI Responses)
-**Gemini와 OpenAI 연결은 항상** 쓴다(`canSession`, 끄는 설정 없음). xAI는 매번 따로 보낸다. 코치 호출(2~6단계)만 해당하고, 그림 지시문 호출과 연결 테스트는 저장 없이 `generateContent`로 따로 보낸다.
+### 0.6.2 프로젝트당 대화 하나 (Gemini Interactions · OpenAI·xAI Responses)
+**Gemini·OpenAI·xAI 연결은 항상** 쓴다(`canSession`, 끄는 설정 없음). 코치 호출(2~6단계)만 해당하고, 그림 지시문 호출과 연결 테스트는 저장 없이 `generateContent`로 따로 보낸다.
 - 요청(2026-12-16 공식 문서 기준): `POST {base}/interactions` · `x-goog-api-key` · `{ model, system_instruction, input, previous_interaction_id?, store: true, stream? }`. `input`은 글만이면 문자열, 이미지가 있으면 `[{type:"text"},{type:"image",data,mime_type}]`. **`Api-Revision` 헤더는 보내지 않는다**(Google의 CORS 프리플라이트가 403으로 거절한다).
 - `system_instruction`은 interaction 단위라 **턴마다** 다시 보낸다. 서버는 입력·출력 기록만 기억한다.
 - **OpenAI(Responses API)**: `POST {base}/responses` · `Authorization: Bearer` · `{ model, instructions, input, previous_response_id?, store: true, stream? }`. `input`은 글만이면 문자열, 이미지가 있으면 `[{role:"user", content:[{type:"input_text"},{type:"input_image", image_url:"data:…"}]}]`. `instructions`도 그 요청에만 적용되니 **턴마다** 보낸다. 응답은 `output[]`의 `message.content[]` 중 `output_text`만(`reasoning` 항목·거절은 제외). 스트리밍은 SSE `response.output_text.delta`의 `delta`만 이어 붙이고, id는 `response.created`·`response.completed`의 `response.id`. `error`·`response.failed` 이벤트는 실패, `response.completed` 없이 끝나면(`response.incomplete` 포함) `incomplete`. 보관은 응답 객체 기본 30일이고 `store:false`로는 이어 갈 수 없다. 앞선 입력 토큰은 매번 과금된다(문서).
   - **확인 상태(2026-12-16, 실제 키·`gpt-6-luna`)**: 성공 응답(`output[]`의 `reasoning` + `message[output_text]`, `output_text` 필드 없음), 이름·색 기억(이어 가기), 스트리밍 이벤트(`response.created`·`response.output_text.delta`·`response.completed`), 이미지 턴(`input_image`), 새 `instructions`로도 기록 유지, 브라우저 CORS 왕복을 모두 직접 확인했다. 오류: 지워진 id·없는 id → 400 `previous_response_not_found`, 모양만 그럴듯한 id → 400 `previous_response_not_persisted`, 형식이 틀린 id → 400 `invalid_value`. `store:false` 응답은 id가 오지만 이어 갈 수 없다(`previous_response_not_persisted`). 가장 싼 모델은 `gpt-6-luna`(입력 $0.1 / 출력 $0.5, 1M 토큰).
+- **xAI(Responses API)**: 요청·응답·SSE 모양은 OpenAI와 같고(`POST {base}/responses`, `previous_response_id`, `store: true`) **한 가지만 다르다: `instructions`를 `previous_response_id`와 같이 보내면 400**(`Argument not supported: instructions and previous_response_id together`)이다. 그래서 xAI는 시스템 프롬프트를 `input` 맨 앞의 `{role:"system", content}` 항목으로 **턴마다** 보내고(이어 가는 요청에서도 새 시스템 프롬프트가 적용되는 것을 확인), 사용자 항목은 `{role:"user", content: 문자열 | [{type:"input_text"},{type:"input_image"}]}`다. 응답 id는 UUID, 보관은 30일, 이미지는 가로·세로 8px 이상·512픽셀 이상이어야 한다(작으면 400 `invalid_image`).
+  - **확인 상태(2026-12-16, 실제 키·`grok-4.3`, 앱 목록에서 가장 싼 입력 $1.25 / 출력 $2.5)**: 성공 응답, 이름·Procreate 안내 기억, 스트리밍(`response.created`·`response.output_text.delta`·`response.completed`와 생각 요약 이벤트), 이미지 턴, 새 시스템 항목, 브라우저 CORS 왕복을 직접 확인했다. 오류: 없는 id·지워진 id → **404** `{"code":"not-found","error":"Response with id=… not found"}`(`error`가 문자열), 틀린 키 → 400 `Incorrect API key provided`, 없는 모델 → 404. `store:false` 응답은 id가 오지만 이어 갈 수 없다(404). `DELETE /responses/{id}`는 200(앱에서는 쓰지 않는다).
 - 응답: `steps[]`의 `model_output.content[].text`(없으면 `output_text`, `outputs[]`). 스트리밍은 SSE `step.delta`의 `delta.type === "text"`만 이어 붙이고(생각 조각은 버림), 새 id는 `interaction.completed`(또는 `interaction.created`)의 `interaction.id`.
 - **프로젝트마다 대화 하나**: 성공한 호출의 id를 `project.session = { connId, base, id, at }`에 저장한다. 연결이 바뀌면 이어 가지 않는다. 프로젝트 화면의 "새 대화로 시작"이 지운다. 실패한 호출은 id를 바꾸지 않는다. 프로젝트 화면 위쪽에는 세션 플랫폼 연결일 때 첫 요청 전에도 항상 "코치와의 대화는 OpenAI 서버에 30일 저장돼요"(Google은 유료 55일·무료 1일) 한 줄을 보여 준다(`SESSION_KEEP`) — 설정 폼을 안 열어 본 기존 연결 사용자도 알도록.
 - **Procreate 안내**(`PROCREATE_PREAMBLE`)는 첫 턴 입력 맨 앞에 한 번만 붙는다(이후엔 서버 기록에 남는다). 세션을 안 쓰는 연결은 같은 안내(`PROCREATE_GUIDE`)를 시스템 프롬프트에 넣는다.
 - **복구(Gemini)**: 이어 가던 id가 있을 때 404 또는 400이 오면 안내문과 함께 **새 대화로 한 번** 다시 보내고, 성공한 뒤에 "새 대화로 시작했어요"를 알린다. 실제 Google 응답은 모르는 id가 400 `Request contains an invalid argument.`, 지워진 id가 404 `Requested entity was not found.`라서 메시지로 가를 수 없다(2026-12-16 확인). 다시 보내도 실패하면 그 오류를 보여 주고 저장된 대화는 그대로 둔다(원인이 옛 id가 아니었다). 첫 턴의 404/400, 401·403·429·5xx는 다시 보내지 않는다.
+- **복구(xAI)**: 이어 가던 id가 있을 때 404(`not_found`)면 새 대화로 한 번 다시 보낸다. 없는 모델 이름도 404라서 그 경우 다시 보내도 같은 오류가 나고, 그 오류를 보여 준다(저장된 대화는 그대로). 틀린 키(400)·그 밖의 오류는 다시 보내지 않는다.
 - **복구(OpenAI)**: 서버가 이유를 이름으로 알려 주므로 **`error.code`가 `previous_response_not_found`(지워진·만료된 id)나 `previous_response_not_persisted`(저장된 적 없는 id)일 때만** 새 대화로 한 번 다시 보낸다(둘 다 실제 응답으로 확인). `context_length_exceeded`나 이미지 오류(400)는 다시 보내지 않는다(대화를 잃고 같은 이미지를 두 번 보내게 되므로). 스트림 오류 이벤트의 문자열 code(`rate_limit_exceeded`, `insufficient_quota`, `invalid_api_key`, `context_length_exceeded`, `model_not_found`)는 HTTP 상태처럼 분류한다.
 - **검증**: 서버가 준 id는 공백 없는 300자 이하 문자열만 받는다. `interaction.completed` 없이 끝난 스트림, `status`가 `completed`가 아닌 응답은 실패로 치고 저장·id 전진을 하지 않는다(`incomplete`). 답장 길이 상한은 이 경로에도 적용한다. 저장된 id는 같은 연결·같은 Base URL에서만 이어 간다(`session.base`).
 - **보관**: Google이 대화와 보낸 그림을 유료 키 55일, 무료 키 1일(기본값) 저장한다. 끄는 설정이 없어서, 설정 화면에서 Gemini를 고르면 항상 알린다. 이 앱에서는 지울 수 없다(AI Studio 로그). 설정 화면의 체크박스 옆에서 알린다. 실제 키로 확인한 기본 리비전의 응답은 `steps`(`thought`, `model_output`) 모양이다(파서는 `output_text`, `outputs`도 받는다). `store:false`는 id를 돌려주지 않아 이어 갈 수 없고, `DELETE /interactions/{id}`는 되며 CORS도 통과한다(아직 앱에서 쓰지 않는다).
@@ -211,7 +214,7 @@ AI 코치로 쓸 **AI 연결**을 등록하고 관리한다. 연결 하나는 �
 5. **연결 삭제**: 확인을 받은 뒤 지운다. 기본 연결을 지우면 남은 연결 중 첫 번째가 기본이 된다.
 6. **지원이 끝난 플랫폼의 연결**(옛 버전의 Claude, DeepSeek, 로컬 LLM 등): "이제 지원하지 않는 플랫폼"이라고 표시하고 **삭제만** 할 수 있다.
 7. **첫 방문 안내**: 연결이 0개면 환영 안내를 보여 준다.
-8. **서버 대화 안내**: Gemini(Google, 유료 55일·무료 1일)나 OpenAI(30일)를 고르면 "프로젝트마다 대화를 그 서버에 두고 이어 간다, 대화와 보낸 그림이 저장된다, 이 앱에서는 지울 수 없다"는 안내가 보인다. xAI에선 숨긴다. 규격은 0.6.2.
+8. **서버 대화 안내**: Gemini(Google, 유료 55일·무료 1일), OpenAI(30일), xAI(30일)를 고르면 "프로젝트마다 대화를 그 서버에 두고 이어 간다, 대화와 보낸 그림이 저장된다, 이 앱에서는 지울 수 없다"는 안내가 보인다. 규격은 0.6.2.
 9. **키 보관 안내**를 항상 보여 준다. 키는 IndexedDB에 평문으로 저장되고, 공용 PC에서는 쓰지 말고, 사용량 한도를 건 전용 키를 쓰라는 내용이다.
 
 ### 입력 값
@@ -566,8 +569,8 @@ AI 코치로 쓸 **AI 연결**을 등록하고 관리한다. 연결 하나는 �
 
 ## 부록 B. 현재 범위 밖·제약
 - **이미지 생성**: 4·5단계에서만, 버튼을 누를 때 1장씩. 레퍼런스 이미지를 함께 보내는 방식, 여러 장, 편집은 아직 없다. 코치 대화의 원칙("대신 그려 주지 않는다")은 그대로이고, 생성은 따라 그릴 연습 재료에 한정한다.
-- **서버 대화**: Gemini·OpenAI만(xAI의 `previous_response_id`는 아직 연결하지 않았다). 서버가 대화를 보관한다. 이어 가도 앞선 입력 토큰은 매번 과금된다(절약이 아니라 연속성이 목적). 대화를 지운 기록 카드는 서버 대화에서 지워지지 않는다. 프로젝트의 대화 기록을 Google 서버에서 지우는 기능은 없다(AI Studio 로그 화면에서 지운다).
-- **xAI**: OpenAI 호환 `/chat/completions`로 부른다. xAI 문서는 이 엔드포인트를 레거시로 분류하고 Responses API를 권장한다.
+- **서버 대화**: Gemini·OpenAI·xAI. 서버가 대화를 보관한다. 이어 가도 앞선 입력 토큰은 매번 과금된다(절약이 아니라 연속성이 목적). 대화를 지운 기록 카드는 서버 대화에서 지워지지 않는다. 프로젝트의 대화 기록을 Google 서버에서 지우는 기능은 없다(AI Studio 로그 화면에서 지운다).
+- **xAI**: 연결 테스트·그림 지시문은 아직 OpenAI 호환 `/chat/completions`로 부른다. xAI 문서는 이 엔드포인트를 레거시로 분류하고 Responses API를 권장하니, 없어지면 이 둘도 `/responses`로 옮긴다(코치 호출은 이미 `/responses`).
 - **한 기기·한 브라우저 전용**: 동기화는 없다. 기기를 옮기려면 백업 파일을 써야 한다.
 - **API 키**: IndexedDB에 평문으로 저장된다. 공용 기기에서는 쓰지 않는다.
 - **Safari 비공개 탭**: 이미지를 저장할 수 없어서 업로드할 때 안내 오류를 낸다.

@@ -104,3 +104,41 @@ test('가짜 LLM 서버 실제 왕복: OpenAI 프로젝트당 대화 하나 (스
   expect(sent[3].body.previous_response_id).toBeUndefined();
   expect(sent[3].body.input).toContain('Procreate');
 });
+
+// xAI Responses: 가짜 서버의 /xai/ 경로는 xAI처럼 instructions+previous_response_id를 400으로 막고 모르는 id를 404로 답한다.
+test('가짜 LLM 서버 실제 왕복: xAI 프로젝트당 대화 하나 (system 항목, 이어 가기, 서버가 모르면 새 대화)', async ({ page }) => {
+  const sent = [];
+  page.on('request', (r) => { if (r.url().endsWith('/responses')) sent.push({ body: r.postDataJSON() }); });
+  await addConnection(page, { provider: 'xai', baseUrl: `${FAKE}/xai/v1`, apiKey: 'fake-key-12345' });
+  const id = await createProject(page, 'xAI 이어가기');
+  await page.goto(`/#/project/${id}/5`);
+  const cards = page.locator('.record[data-kind=varyRules]');
+  const ask = async (subject, n) => {
+    await page.fill('#vary-subject', subject);
+    await page.getByRole('button', { name: '적용 규칙 받기' }).click();
+    await expect(cards).toHaveCount(n);
+  };
+  await ask('고양이', 1);
+  await ask('자전거', 2);
+  expect(sent).toHaveLength(2);
+  expect(sent[0].body.instructions).toBeUndefined();
+  expect(sent[0].body.input[0].role).toBe('system');
+  expect(sent[0].body.input[1].content).toContain('Procreate');
+  expect(sent[1].body.previous_response_id).toMatch(/^resp_\d+$/);
+  expect(sent[1].body.input[0].role).toBe('system'); // 시스템 프롬프트는 매 턴 input 항목으로
+  expect(sent[1].body.input[1].content).not.toContain('Procreate');
+
+  await page.evaluate(() => new Promise((ok) => {
+    indexedDB.open('drawing-coach').onsuccess = (e) => {
+      const store = e.target.result.transaction('projects', 'readwrite').objectStore('projects');
+      store.getAll().onsuccess = (r) => { const p = r.target.result[0]; p.session.id = 'resp_expired'; store.put(p).onsuccess = () => ok(); };
+    };
+  }));
+  await page.reload();
+  await ask('할머니', 3);
+  await expect(page.locator('.toast', { hasText: '새 대화로 시작했어요' })).toBeVisible();
+  expect(sent).toHaveLength(4);
+  expect(sent[2].body.previous_response_id).toBe('resp_expired');
+  expect(sent[3].body.previous_response_id).toBeUndefined();
+  expect(sent[3].body.input[1].content).toContain('Procreate');
+});

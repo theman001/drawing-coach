@@ -26,10 +26,11 @@ async function withFetch(responses, run) {
 }
 const sess = (extra = {}) => ({ previousId: '', preamble: '[프로크리에이트 안내]', onId: () => {}, ...extra });
 
-test('canSession: Gemini·OpenAI 연결이면 항상, xAI는 아니다', () => {
+test('canSession: Gemini·OpenAI·xAI 연결이면 항상, 다른 건 아니다', () => {
   assert.equal(canSession(cfg()), true);
   assert.equal(canSession({ provider: 'openai', model: 'm', apiKey: 'k' }), true);
-  assert.equal(canSession({ provider: 'xai', model: 'm', apiKey: 'k' }), false);
+  assert.equal(canSession({ provider: 'xai', model: 'm', apiKey: 'k' }), true);
+  assert.equal(canSession({ provider: 'nope', model: 'm', apiKey: 'k' }), false);
   assert.equal(canSession(null), false);
 });
 
@@ -57,14 +58,14 @@ test('다음 턴: previous_interaction_id만 붙이고 안내문은 다시 보�
   assert.deepEqual(ids, ['v1_B']);
 });
 
-test('세션 옵션을 안 주면(연결 테스트·그림 지시문) generateContent로 저장 없이, 세션 플랫폼이 아니면(xAI) 세션 옵션이 있어도 기존 방식', async () => {
+test('세션 옵션을 안 주면(연결 테스트·그림 지시문) generateContent로 저장 없이, xAI·OpenAI도 세션 옵션이 없으면 chat/completions로 따로', async () => {
   let r = await withFetch([json({ candidates: [{ content: { parts: [{ text: 'a' }] } }] })], () => callLLM(cfg(), { text: 'q' }));
   assert.match(r.sent[0].url, /:generateContent$/);
   assert.ok(!('store' in r.sent[0].body));
   r = await withFetch([json({ choices: [{ message: { content: 'b' } }] })], () =>
-    callLLM({ provider: 'xai', model: 'm', apiKey: 'k' }, { text: 'q' }, { session: sess({ onId: () => assert.fail('저장하면 안 돼요') }) }));
+    callLLM({ provider: 'xai', model: 'm', apiKey: 'k' }, { text: 'q' }));
   assert.match(r.sent[0].url, /\/chat\/completions$/);
-  assert.ok(!('previous_interaction_id' in r.sent[0].body));
+  assert.ok(!('store' in r.sent[0].body));
 });
 
 test('응답 파서: steps의 model_output 글만 (생각 단계 제외), 없으면 output_text', async () => {
@@ -198,9 +199,8 @@ const oai = (extra = {}) => ({ provider: 'openai', model: 'gpt-6-luna', apiKey: 
 const msg = (id, text) => ({ id, object: 'response', status: 'completed', output: [{ type: 'reasoning', id: 'rs_1', summary: [] }, { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }] });
 const oEvents = (list) => new Response(list.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 
-test('OpenAI canSession: openai만 (xAI·Gemini 외 다른 플랫폼은 아님)', () => {
+test('OpenAI canSession', () => {
   assert.equal(canSession(oai()), true);
-  assert.equal(canSession({ provider: 'xai', model: 'm', apiKey: 'k' }), false);
 });
 
 test('OpenAI 첫 턴: /responses, Bearer, instructions, 안내문이 입력 앞에, previous 없음, store:true', async () => {
@@ -327,4 +327,69 @@ test('OpenAI: previous_response_not_persisted(400)도 새 대화로 한 번 다�
   ], () => callLLM(oai(), { text: '질문' }, { session: sess({ previousId: 'resp_OLD' }) }));
   assert.equal(result, '새 대화 답');
   assert.equal(sent.length, 2);
+});
+
+// xAI Responses (2026-12-16 실제 키로 확인): 응답 모양은 OpenAI와 같고 id는 UUID, 다만 instructions는 previous_response_id와 같이 못 보낸다(400).
+// 그래서 시스템 프롬프트는 input의 system 항목으로 매 턴 보낸다. 모르는 id는 404 {code:'not-found', error:'…'}.
+const xai = (extra = {}) => ({ provider: 'xai', model: 'grok-4.3', apiKey: 'xai-SECRET-123456789', ...extra });
+const UUID = 'b0b4afd7-969c-934f-b14e-1cc5c164cc67';
+
+test('xAI 첫 턴: /responses, 시스템 프롬프트는 instructions가 아니라 input의 system 항목, 안내문은 사용자 글 앞에', async () => {
+  const ids = [];
+  const { sent, result } = await withFetch([json(msg(UUID, '안녕'))], () =>
+    callLLM(xai(), { system: 'SYS', text: '질문' }, { session: sess({ onId: (i) => ids.push(i) }) }));
+  assert.equal(result, '안녕');
+  assert.deepEqual(ids, [UUID]);
+  assert.equal(sent[0].url, 'https://api.x.ai/v1/responses');
+  assert.equal(sent[0].init.headers.Authorization, 'Bearer xai-SECRET-123456789');
+  assert.deepEqual(sent[0].body, { model: 'grok-4.3', input: [{ role: 'system', content: 'SYS' }, { role: 'user', content: '[프로크리에이트 안내]\n\n질문' }], store: true });
+});
+
+test('xAI 다음 턴: previous_response_id + system 항목(instructions 없음), 이미지는 사용자 항목의 input_image', async () => {
+  const blob = new Blob([Uint8Array.from([0xff, 0xd8, 0xff])], { type: 'image/jpeg' });
+  const { sent } = await withFetch([json(msg('r2', '답'))], () =>
+    callLLM(xai(), { system: 'SYS', text: '이어서', images: [blob] }, { session: sess({ previousId: UUID }) }));
+  const b = sent[0].body;
+  assert.equal(b.previous_response_id, UUID);
+  assert.ok(!('instructions' in b));
+  assert.deepEqual(b.input[0], { role: 'system', content: 'SYS' });
+  assert.deepEqual(b.input[1], { role: 'user', content: [{ type: 'input_text', text: '이어서' }, { type: 'input_image', image_url: 'data:image/jpeg;base64,/9j/' }] });
+});
+
+test('xAI: 모르는 id(404 not-found)면 안내문과 함께 새 대화로 한 번 다시 보내고 onReset, 키 오류(400 Incorrect API key)는 재시도 안 함', async () => {
+  const notFound = () => json({ code: 'not-found', error: 'Response with id=old not found' }, 404);
+  let reset = 0;
+  const ids = [];
+  const { sent, result } = await withFetch([notFound(), json(msg('fresh', '새로'))], () =>
+    callLLM(xai(), { system: 'SYS', text: '질문' }, { session: sess({ previousId: 'old', onId: (i) => ids.push(i), onReset: () => reset++ }) }));
+  assert.equal(result, '새로');
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].body.previous_response_id, 'old');
+  assert.ok(!('previous_response_id' in sent[1].body));
+  assert.equal(sent[1].body.input[1].content, '[프로크리에이트 안내]\n\n질문');
+  assert.deepEqual(ids, ['fresh']);
+  assert.equal(reset, 1);
+  const bad = await withFetch([json({ code: 'invalid-argument', error: 'Incorrect API key provided. You can obtain an API key from https://console.x.ai.' }, 400)], () =>
+    callLLM(xai(), { text: 'q' }, { session: sess({ previousId: 'old', onReset: () => assert.fail('재시도하면 안 돼요') }) }).catch((e) => e));
+  assert.equal(bad.result.code, 'auth');
+  assert.equal(bad.sent.length, 1);
+});
+
+test('xAI: 문자열 오류 본문 속 키는 가려지고, 429·403·5xx는 다시 보내지 않고, 404가 두 번이면 onReset 없이 오류를 보여 준다', async () => {
+  const fail = (status, body) => withFetch([json(body, status)], () =>
+    callLLM(xai(), { text: 'q' }, { session: sess({ previousId: 'old', onReset: () => assert.fail('재시도하면 안 돼요') }) }).catch((e) => e));
+  let r = await fail(400, { code: 'invalid-argument', error: 'bad key xai-SECRET-123456789 here' });
+  assert.equal(r.sent.length, 1);
+  assert.ok(!r.result.message.includes('xai-SECRET-123456789'));
+  for (const status of [429, 403, 500, 503]) {
+    r = await fail(status, { code: 'x', error: 'nope' });
+    assert.equal(r.sent.length, 1, `HTTP ${status}`);
+  }
+  let reset = 0;
+  const nf = () => json({ code: 'not-found', error: 'The model grok-x does not exist' }, 404);
+  const two = await withFetch([nf(), nf()], () =>
+    callLLM(xai(), { text: 'q' }, { session: sess({ previousId: 'old', onReset: () => reset++ }) }).catch((e) => e));
+  assert.equal(two.sent.length, 2);
+  assert.equal(two.result.code, 'not_found');
+  assert.equal(reset, 0);
 });

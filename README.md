@@ -31,7 +31,7 @@ Procreate에서 내보낸 그림을 iPad Safari로 바로 올리고, 내가 고�
 ## 주요 기능
 - **AI 연결 여러 개**: 플랫폼·이름·추론 모델·이미지 생성 모델·API 키·Base URL. 플랫폼을 고르면 그 플랫폼의 모델 목록이 열려요. 언제든 수정/삭제, 기본 연결 지정, 프로젝트마다 다른 연결 선택.
 - **Procreate 기준 안내**: 코치는 학습자가 iPad + Procreate로 그린다고 알고, 기법을 설명할 때 Procreate에서 해 볼 방법을 곁들여요. 확실하지 않은 메뉴 위치는 지어내지 않아요.
-- **프로젝트당 대화 하나** (Gemini·OpenAI): 코치와의 대화를 그 플랫폼 서버가 기억해서 이전 피드백을 이어 봐요(대화와 보낸 그림이 Google은 유료 키 55일·무료 키 1일, OpenAI는 30일 저장되고 이 앱에서는 못 지워요). Procreate 안내는 첫 대화에 한 번만 보내요. xAI는 매번 따로 보내요.
+- **프로젝트당 대화 하나** (Gemini·OpenAI·xAI): 코치와의 대화를 그 플랫폼 서버가 기억해서 이전 피드백을 이어 봐요(대화와 보낸 그림이 Google은 유료 키 55일·무료 키 1일, OpenAI·xAI는 30일 저장되고 이 앱에서는 못 지워요). Procreate 안내는 첫 대화에 한 번만 보내요.
 - **연습 그림 만들기** (4단계·5단계): 약점이나 그릴 대상을 정하면 코치가 이미지 지시문을 쓰고, 연결의 **이미지 생성 모델**이 스타일 시트의 그림체로 따라 그릴 재료를 한 장 만들어요. 누를 때만 만들고(이미지 요금이 따로 들 수 있어요), "AI 생성"으로 표시돼요. 레퍼런스에는 섞이지 않아요.
 - **연결 테스트**: 짧은 요청을 보내 성공 여부와 응답 시간 표시.
 - **실시간 답장(스트리밍)**: 코치가 쓰는 중인 답장이 "✍️ 코치가 쓰는 중…" 카드에 바로바로 보여요. 3분 동안 아무 소식이 없을 때만 멈춰요.
@@ -74,7 +74,7 @@ Git 연결 없이 올리려면 `npx wrangler pages deploy . --project-name drawi
 |---|---|---|---|---|
 | OpenAI (GPT) | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`, `gpt-5.6-luna` | `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`, `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare` | Base `https://api.openai.com/v1` |
 | Google (Gemini) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash` | `gemini-nano-banana-3`, `gemini-3-pro-image` (Nano Banana Pro), `gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image` | 키는 URL이 아니라 `x-goog-api-key` 헤더로 보내요 |
-| xAI (Grok) | [console.x.ai](https://console.x.ai) | `grok-4.7`, `grok-4.6`, `grok-4.5`, `grok-4.3`, `grok-4.20-0309-reasoning` | `grok-imagine-image-2.0`, `grok-imagine-image` | Base `https://api.x.ai/v1` (OpenAI 호환 형식) |
+| xAI (Grok) | [console.x.ai](https://console.x.ai) | `grok-4.7`, `grok-4.6`, `grok-4.5`, `grok-4.3`, `grok-4.20-0309-reasoning` | `grok-imagine-image-2.0`, `grok-imagine-image` | Base `https://api.x.ai/v1` (코치 대화는 `/responses`) |
 
 > 💡 플랫폼 콘솔에서 **사용량 한도(예산)를 걸어 둔 이 앱 전용 키**를 새로 만들어 쓰는 걸 강력 추천해요.
 
