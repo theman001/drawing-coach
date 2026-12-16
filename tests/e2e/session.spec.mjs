@@ -1,4 +1,4 @@
-// Gemini "대화 이어가기": 프로젝트마다 서버의 대화 하나를 이어 간다 (Interactions API, previous_interaction_id).
+// Gemini는 프로젝트마다 서버의 대화 하나를 이어 간다 (Interactions API, previous_interaction_id). 끄는 설정은 없다.
 import { addConnection, createProject, mockLLM, promptOf, systemOf, expect, test } from './helpers.mjs';
 
 const rulesCards = (page) => page.locator('.record[data-kind=varyRules]');
@@ -18,35 +18,34 @@ async function ready(page, conn) {
   return id;
 }
 
-test('연결의 체크박스는 Gemini에만 보이고, 켜 두면 연결 카드에 표시된다', async ({ page }) => {
+test('설정: 체크박스는 없고, Gemini를 고르면 서버 저장 안내(55일·그림 포함·앱에서 못 지움)가 보인다', async ({ page }) => {
   await page.goto('/#/settings');
-  await expect(page.locator('#conn-session')).toBeHidden(); // 첫 플랫폼은 OpenAI
+  await expect(page.locator('#conn-session')).toHaveCount(0);
+  await expect(page.locator('.session-hint')).toBeHidden(); // 첫 플랫폼은 OpenAI
   await page.locator('#conn-provider label:has(input[value="gemini"])').click();
-  await expect(page.locator('#conn-session')).toBeVisible();
-  await expect(page.locator('.hint', { hasText: '55일' })).toBeVisible(); // 저장 기간 경고
-  await page.locator('#conn-provider label:has(input[value="openai"])').click();
-  await expect(page.locator('#conn-session')).toBeHidden();
-  await page.locator('#conn-provider label:has(input[value="gemini"])').click();
-  await page.check('#conn-session');
-  await page.fill('#conn-key', 'AIza-test-1234567890');
-  await page.click('#conn-form button[type=submit]');
-  await expect(page.locator('.conn')).toContainText('이어가기 (Google 서버에 저장)');
-  await page.getByRole('button', { name: '수정' }).click(); // 수정 폼에도 체크 상태가 돌아온다
-  await expect(page.locator('#conn-session')).toBeChecked();
+  const hint = page.locator('.session-hint');
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText('55일');
+  await expect(hint).toContainText('보낸 그림');
+  await expect(hint).toContainText('지울 수 없고');
+  await page.locator('#conn-provider label:has(input[value="xai"])').click();
+  await expect(hint).toBeHidden();
 });
 
-test('꺼져 있으면 기존 방식: generateContent, Procreate 안내는 시스템 프롬프트에', async ({ page }) => {
+test('OpenAI 연결은 세션 없이 기존 방식: chat/completions, Procreate 안내는 시스템 프롬프트에, 대화 표시 없음', async ({ page }) => {
   const calls = await mockLLM(page);
-  await ready(page, {});
+  await addConnection(page, { provider: 'openai' });
+  const id = await createProject(page, '오픈AI');
+  await page.goto(`/#/project/${id}/5`);
   await ask(page, '고양이');
-  expect(calls.at(-1).url).toMatch(/:streamGenerateContent/);
+  expect(calls.at(-1).url).toContain('/chat/completions');
   expect(systemOf(calls.at(-1).body)).toContain('Procreate');
   await expect(page.locator('.session-note')).toHaveCount(0);
 });
 
-test('켜면 첫 턴에 안내문, 다음 턴엔 previous_interaction_id만; 새 대화로 시작하면 다시 안내문', async ({ page }) => {
+test('Gemini: 첫 턴에 안내문, 다음 턴엔 previous_interaction_id만; 새 대화로 시작하면 다시 안내문', async ({ page }) => {
   const calls = await mockLLM(page);
-  await ready(page, { session: true });
+  await ready(page, {});
 
   await ask(page, '고양이');
   const first = calls.at(-1);
@@ -81,7 +80,7 @@ test('이어 가던 대화가 서버에서 사라지면(404) 새 대화로 다�
     if (expired && body.previous_interaction_id) { expired = false; return { status: 404, body: { error: { message: 'Interaction not found' } } }; }
     return '## 핵심 규칙 3개\n1. 외곽선';
   });
-  await ready(page, { session: true });
+  await ready(page, {});
   await ask(page, '고양이');
   expired = true;
   await ask(page, '자전거');
@@ -96,7 +95,7 @@ test('이어 가던 대화가 서버에서 사라지면(404) 새 대화로 다�
 test('실패한 호출은 세션 id를 바꾸지 않는다', async ({ page }) => {
   let fail = false;
   const calls = await mockLLM(page, () => (fail ? { status: 500, body: { error: { message: 'boom' } } } : '## 핵심 규칙 3개\n1. 외곽선'));
-  await ready(page, { session: true });
+  await ready(page, {});
   await ask(page, '고양이'); // v1_1
   fail = true;
   await page.fill('#vary-subject', '자전거');
@@ -109,7 +108,7 @@ test('실패한 호출은 세션 id를 바꾸지 않는다', async ({ page }) =>
 
 test('그림 지시문(연습 그림)은 세션을 타지 않는다: 저장 없이 generateContent', async ({ page }) => {
   const calls = await mockLLM(page);
-  await ready(page, { session: true, imageModel: 'gemini-nano-banana-3' });
+  await ready(page, { imageModel: 'gemini-nano-banana-3' });
   await ask(page, '고양이'); // 세션 시작
   const before = calls.length;
   await page.fill('#vary-subject', '자전거');
@@ -120,9 +119,9 @@ test('그림 지시문(연습 그림)은 세션을 타지 않는다: 저장 없�
   expect(brief.body.previous_interaction_id).toBeUndefined();
 });
 
-test('백업에는 대화 id가 들어가지 않는다. 불러오면 "이어가기"는 꺼진 채 들어온다', async ({ page }) => {
+test('백업에는 대화 id가 들어가지 않는다', async ({ page }) => {
   await mockLLM(page);
-  await ready(page, { session: true });
+  await ready(page, {});
   await ask(page, '고양이');
   const json = await page.evaluate(async () => {
     const { buildBackup } = await import('/js/backup.js');
@@ -131,5 +130,5 @@ test('백업에는 대화 id가 들어가지 않는다. 불러오면 "이어가�
   const data = JSON.parse(json);
   expect(data.projects[0].session).toBeUndefined();
   expect(json).not.toContain('v1_1');
-  // 불러올 때 session이 꺼지는 규칙은 단위 테스트(parseBackup)가 본다
+  expect(data.connections[0].session).toBeUndefined();
 });

@@ -251,15 +251,15 @@ function checkConn(cfg, prov, model, modelMsg) {
 
 const baseOf = (cfg, prov) => (cfg.baseUrl || prov.base).trim().replace(/\/+$/, '');
 
-/** True when this connection keeps the coach chat on the platform's server (Gemini Interactions, opt-in). */
-export const canSession = (cfg) => cfg?.session === true && providerOf(cfg?.provider)?.format === 'gemini';
+/** True when this connection keeps the coach chat on the platform's server (Gemini Interactions). Always on for Gemini. */
+export const canSession = (cfg) => providerOf(cfg?.provider)?.format === 'gemini';
 
 /**
- * session (optional, only used when canSession): { previousId, preamble, onId(id), onReset(restarted) }
+ * session (optional, only used when canSession): { previousId, preamble, onId(id), onReset() }
  *   previousId '' = first turn: `preamble` (the Procreate guide) goes in front of the text, once, and then lives in the
  *   server's history. A continuing chat the server no longer knows (expired, deleted) restarts once with the preamble.
- *   onId(id) hears the new interaction id only after a fully completed call. onReset(true) after the restart worked,
- *   onReset(false) when it failed too (forget the dead chat).
+ *   onId(id) hears the new interaction id only after a fully completed call. onReset() after the restart worked
+ *   (so the old chat was the problem).
  */
 export async function callLLM(cfg, { system = '', text = '', images = [] } = {}, { timeoutMs = TIMEOUT_MS, onDelta, session } = {}) {
   const prov = providerOf(cfg?.provider);
@@ -303,16 +303,13 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
   try {
     r = await run(previousId);
   } catch (e) {
-    // The server lost our chat (404) or refuses to continue it (400) AND says so (its message names the interaction).
-    // A wrong model name, a safety block, a key problem, limits and outages are not that: no second request.
-    if (!previousId || !['not_found', 'bad_request'].includes(e.code) || !/interaction|previous/i.test(e.message)) throw e;
-    try {
-      r = await run('');
-    } catch (e2) {
-      session.onReset?.(false); // the old chat is dead either way: let the caller forget it
-      throw e2;
-    }
-    session.onReset?.(true);
+    // Google answers an unknown id with 400 "Request contains an invalid argument." and a deleted/expired one with
+    // 404 "Requested entity was not found." (checked live 2026-12-16): neither names the interaction, so any 404/400
+    // on a continued chat gets one fresh start. If that fails too, its error is what the user sees (the cause was
+    // not the old id) and the saved chat stays. Key problems (401/403), limits and outages are never retried.
+    if (!previousId || !['not_found', 'bad_request'].includes(e.code)) throw e;
+    r = await run('');
+    session.onReset?.();
   }
   if (format === 'interactions' && r.newId) session.onId?.(r.newId);
   return r.reply;

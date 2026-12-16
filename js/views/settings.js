@@ -74,7 +74,6 @@ export async function settingsView(_, ctx) {
     name: h('input', { id: 'conn-name', maxlength: 60, placeholder: '예: 내 GPT', autocomplete: 'off' }),
     model: h('select', { id: 'conn-model' }),
     imageModel: h('select', { id: 'conn-image-model' }),
-    session: h('input', { id: 'conn-session', type: 'checkbox' }),
     apiKey: h('input', { id: 'conn-key', type: 'password', required: true, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }),
     baseUrl: h('input', { id: 'conn-base', type: 'text', inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', required: true }),
   };
@@ -110,19 +109,12 @@ export async function settingsView(_, ctx) {
     select.replaceChildren(...[...new Set([...list, saved].filter(Boolean))].map((m) => h('option', { value: m }, m)));
     select.value = saved || list[0];
   };
-  // 대화 이어가기는 Gemini(Interactions API)만. 다른 플랫폼에선 숨기고 끈 값으로 저장한다.
-  const sessionRow = h('label', { class: 'check session-opt' }, f.session,
-    h('span', {}, '대화 이어가기 (Google 서버에 저장)'));
-  const sessionHint = h('p', { class: 'hint' },
-    '켜면 프로젝트마다 코치와의 대화를 Google 서버가 기억해요. Procreate 안내를 첫 대화에 한 번만 보내고, 이전 피드백을 이어서 봐요. ' +
+  // Gemini는 프로젝트마다 대화 하나를 Google 서버에 두고 이어 간다 (Interactions API). 선택이 아니라서 끄는 칸은 없고, 알리기만 한다.
+  const sessionHint = h('p', { class: 'hint session-hint' },
+    'Gemini는 프로젝트마다 코치와의 대화를 Google 서버에 두고 이어 가요. Procreate 안내를 첫 대화에 한 번만 보내고, 이전 피드백을 이어서 봐요. ' +
     '대신 대화 내용과 코치에게 보낸 그림이 Google 서버에 유료 키는 55일, 무료 키는 1일 동안 저장돼요. 이 앱에서는 지울 수 없고(Google AI Studio의 로그 화면에서 지워요), ' +
-    '"새 대화로 시작"을 눌러도 이전 대화는 만료될 때까지 남아요. 끄면 저장 없이 매번 따로 보내요. 그림 지시문과 연결 테스트는 어느 쪽이든 저장하지 않아요. ' +
-    '백업을 불러오면 이 설정은 꺼진 채로 들어와요.');
-  const syncSession = () => {
-    const on = f.provider.value === 'gemini';
-    sessionRow.hidden = sessionHint.hidden = !on;
-    if (!on) f.session.checked = false;
-  };
+    '"새 대화로 시작"을 눌러도 이전 대화는 만료될 때까지 남아요. 그림 지시문과 연결 테스트는 저장하지 않아요.');
+  const syncSession = () => { sessionHint.hidden = f.provider.value !== 'gemini'; };
   let prev = f.provider.value;
   /** Refill both model lists for the chosen platform. `conn`: the connection being edited, else follow the platform. */
   const applyProvider = (conn) => {
@@ -165,7 +157,7 @@ export async function settingsView(_, ctx) {
       h('div', { class: 'field-row' },
         field('추론 모델', f.model, h('small', {}, '그림을 보고 분석·피드백하는 코치 모델이에요.')),
         field('이미지 생성 모델', f.imageModel, h('small', {}, '연습 그림을 만들어 낼 때 쓸 모델이에요.'))),
-      sessionRow, sessionHint),
+      sessionHint),
     h('div', { class: 'form-step' }, stepHead(3, 'API 키와 이름'),
       keyHelp,
       field('이름', f.name),
@@ -185,7 +177,6 @@ export async function settingsView(_, ctx) {
       name: f.name.value.trim() || p.label,
       model: f.model.value,
       imageModel: f.imageModel.value,
-      session: f.session.checked,
       apiKey: f.apiKey.value.trim(),
       baseUrl,
       updatedAt: now,
@@ -223,7 +214,6 @@ export async function settingsView(_, ctx) {
         h('dt', {}, '플랫폼'), h('dd', {}, p?.label || c.provider),
         h('dt', {}, '추론 모델'), h('dd', { class: 'mono' }, c.model),
         h('dt', {}, '이미지 모델'), h('dd', { class: 'mono' }, c.imageModel || '(없음)'),
-        c.provider === 'gemini' && h('dt', {}, '대화'), c.provider === 'gemini' && h('dd', {}, c.session ? '이어가기 (Google 서버에 저장)' : '매번 따로'),
         h('dt', {}, 'API 키'), h('dd', { class: 'mono conn-key' }, maskKey(c.apiKey)),
         h('dt', {}, 'Base URL'), h('dd', { class: 'mono' }, c.baseUrl)),
       // a platform this app dropped (e.g. from an old version): it can only be deleted
@@ -236,7 +226,6 @@ export async function settingsView(_, ctx) {
           f.provider.value = c.provider;
           prev = c.provider;
           applyProvider(c);
-          f.session.checked = c.session === true && c.provider === 'gemini';
           f.name.value = c.name;
           f.apiKey.value = c.apiKey;
           f.baseUrl.value = c.baseUrl;

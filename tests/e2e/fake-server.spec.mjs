@@ -32,7 +32,7 @@ for (const [provider, baseUrl] of [['openai', `${FAKE}/v1`], ['gemini', `${FAKE}
 test('가짜 LLM 서버 실제 왕복: Gemini 대화 이어가기 (스트리밍, 이어 가기, 서버가 모르면 새 대화)', async ({ page }) => {
   const sent = [];
   page.on('request', (r) => { if (r.url().endsWith('/interactions')) sent.push({ headers: r.headers(), body: r.postDataJSON() }); });
-  await addConnection(page, { provider: 'gemini', baseUrl: `${FAKE}/v1beta`, apiKey: 'fake-key-12345', session: true });
+  await addConnection(page, { provider: 'gemini', baseUrl: `${FAKE}/v1beta`, apiKey: 'fake-key-12345' });
   const id = await createProject(page, '이어가기');
   await page.goto(`/#/project/${id}/5`);
   const cards = page.locator('.record[data-kind=varyRules]');

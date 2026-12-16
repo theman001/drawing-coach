@@ -65,7 +65,7 @@ export function parseBackup(text) {
     const keep = sameOrigin(url, base);
     if (url && !keep) rebased++;
     return {
-      id: id(c.id, '연결'), provider: c.provider, name: str(c.name, 200), model: str(c.model, 200), imageModel: str(c.imageModel, 200), session: false, // never switched on by a file: it sends chats to Google's servers
+      id: id(c.id, '연결'), provider: c.provider, name: str(c.name, 200), model: str(c.model, 200), imageModel: str(c.imageModel, 200),
       apiKey: str(c.apiKey, 1000), baseUrl: keep ? url : base, createdAt: time(c.createdAt), updatedAt: time(c.updatedAt),
     };
   });

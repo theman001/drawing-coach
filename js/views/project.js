@@ -103,7 +103,6 @@ export async function projectView([id, stepStr], ctx) {
     };
     if (!draw) recordList.prepend(live);
     let saved = [];
-    let deadChat = false;
     try {
       let reply;
       let sent;
@@ -118,14 +117,14 @@ export async function projectView([id, stepStr], ctx) {
       } else {
         saved = files.length ? await saveImages(files, { projectId: id, step: n, kind: fileKind }) : [];
         sent = [...existing, ...saved];
-        // 대화 이어가기(Gemini): 이 프로젝트의 대화를 이어 가고, Procreate 안내는 첫 턴에만 보낸다 (시스템 프롬프트엔 안 넣는다).
+        // Gemini: 프로젝트마다 서버 대화 하나를 이어 가고, Procreate 안내는 첫 턴에만 보낸다 (시스템 프롬프트엔 안 넣는다).
         const chat = canSession(conn);
         const session = chat && {
           // the chat belongs to one connection AND one server address (editing the Base URL keeps the connection id)
           previousId: project.session?.connId === conn.id && project.session.base === (conn.baseUrl || '') ? project.session.id : '',
           preamble: PROCREATE_PREAMBLE,
           onId: (v) => { nextChat = v; },
-          onReset: (restarted) => { if (restarted) toast('이어 가던 대화가 서버에서 사라져서 새 대화로 시작했어요.', 'warn'); else deadChat = true; },
+          onReset: () => toast('이어 가던 대화가 서버에서 사라져서 새 대화로 시작했어요.', 'warn'),
         };
         reply = await callLLM(conn, { system: buildSystemPrompt(project, n, { guide: !chat }), text, images: sent.map((i) => i.blob) }, { onDelta, session: session || undefined });
       }
@@ -139,7 +138,6 @@ export async function projectView([id, stepStr], ctx) {
       ctx.refresh();
       return true;
     } catch (e) {
-      if (deadChat) await save({ session: undefined }).catch(() => {}); // the server no longer knows it: don't try again next time
       live.remove(); // a half-written reply is never kept (no-op for draw: the card was never shown)
       if (saved.length) await delMany('images', saved.map((i) => i.id));
       statusEl.className = 'status error';

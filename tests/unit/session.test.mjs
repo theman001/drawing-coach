@@ -13,7 +13,7 @@ globalThis.FileReader ??= class {
 };
 
 // Gemini Interactions API (server-side state). 형식은 2026-12-16에 공식 문서로 확인했다.
-const cfg = (extra = {}) => ({ provider: 'gemini', model: 'gemini-4-hydrogen', apiKey: 'AIza-SECRET-123', session: true, ...extra });
+const cfg = (extra = {}) => ({ provider: 'gemini', model: 'gemini-4-hydrogen', apiKey: 'AIza-SECRET-123', ...extra });
 const json = (j, status = 200) => new Response(JSON.stringify(j), { status, headers: { 'content-type': 'application/json' } });
 const turn = (id, text) => ({ id, status: 'completed', steps: [{ type: 'thought', signature: 'x' }, { type: 'model_output', content: [{ type: 'text', text }] }] });
 
@@ -26,10 +26,10 @@ async function withFetch(responses, run) {
 }
 const sess = (extra = {}) => ({ previousId: '', preamble: '[프로크리에이트 안내]', onId: () => {}, ...extra });
 
-test('canSession: 켜 둔 Gemini 연결만', () => {
+test('canSession: Gemini 연결이면 항상, 다른 플랫폼은 아니다', () => {
   assert.equal(canSession(cfg()), true);
-  assert.equal(canSession(cfg({ session: false })), false);
-  assert.equal(canSession({ provider: 'openai', model: 'm', apiKey: 'k', session: true }), false);
+  assert.equal(canSession({ provider: 'openai', model: 'm', apiKey: 'k' }), false);
+  assert.equal(canSession({ provider: 'xai', model: 'm', apiKey: 'k' }), false);
   assert.equal(canSession(null), false);
 });
 
@@ -57,12 +57,12 @@ test('다음 턴: previous_interaction_id만 붙이고 안내문은 다시 보�
   assert.deepEqual(ids, ['v1_B']);
 });
 
-test('세션 옵션이 있어도 연결이 꺼져 있거나 Gemini가 아니면 기존 방식 그대로', async () => {
-  let r = await withFetch([json({ candidates: [{ content: { parts: [{ text: 'a' }] } }] })], () =>
-    callLLM(cfg({ session: false }), { text: 'q' }, { session: sess({ onId: () => assert.fail('저장하면 안 돼요') }) }));
+test('세션 옵션을 안 주면(연결 테스트·그림 지시문) generateContent로 저장 없이, Gemini가 아니면 세션 옵션이 있어도 기존 방식', async () => {
+  let r = await withFetch([json({ candidates: [{ content: { parts: [{ text: 'a' }] } }] })], () => callLLM(cfg(), { text: 'q' }));
   assert.match(r.sent[0].url, /:generateContent$/);
+  assert.ok(!('store' in r.sent[0].body));
   r = await withFetch([json({ choices: [{ message: { content: 'b' } }] })], () =>
-    callLLM({ provider: 'openai', model: 'm', apiKey: 'k', session: true }, { text: 'q' }, { session: sess() }));
+    callLLM({ provider: 'openai', model: 'm', apiKey: 'k' }, { text: 'q' }, { session: sess({ onId: () => assert.fail('저장하면 안 돼요') }) }));
   assert.match(r.sent[0].url, /\/chat\/completions$/);
   assert.ok(!('previous_interaction_id' in r.sent[0].body));
 });
@@ -75,17 +75,39 @@ test('응답 파서: steps의 model_output 글만 (생각 단계 제외), 없으
   assert.equal(r.result, '요약형');
 });
 
-test('이어 가던 대화가 사라지면(404, 서버 메시지에 interaction) 안내문과 함께 새로 시작하고, 성공한 뒤에 onReset(true)·새 id를 알린다', async () => {
+// 실제 Google 응답 (2026-12-16, gemini-3.6-flash): 모르는 id는 400 "Request contains an invalid argument.",
+// 지워진 id는 404 "Requested entity was not found." — 둘 다 메시지에 interaction/previous라는 말이 없다.
+for (const [status, message] of [[404, 'Requested entity was not found.'], [400, 'Request contains an invalid argument.']]) {
+  test(`이어 가던 id가 ${status}이면 안내문과 함께 새로 시작하고, 성공한 뒤에 onReset·새 id를 알린다`, async () => {
+    const log = [];
+    const { sent, result } = await withFetch(
+      [json({ error: { message } }, status), json(turn('v1_NEW', '새 대화 답'))],
+      () => callLLM(cfg(), { system: 'SYS', text: '질문' }, { session: sess({ previousId: 'v1_OLD', onId: (i) => log.push(`id:${i}`), onReset: () => log.push('reset') }) }));
+    assert.equal(result, '새 대화 답');
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].body.previous_interaction_id, 'v1_OLD');
+    assert.ok(!('previous_interaction_id' in sent[1].body));
+    assert.equal(sent[1].body.input, '[프로크리에이트 안내]\n\n질문');
+    assert.deepEqual(log, ['reset', 'id:v1_NEW']);
+  });
+}
+
+test('새로 시작해도 실패하면 그 오류를 그대로 알리고, 알림(onReset)도 id 저장도 없다', async () => {
   const log = [];
-  const { sent, result } = await withFetch(
-    [json({ error: { message: 'Interaction not found' } }, 404), json(turn('v1_NEW', '새 대화 답'))],
-    () => callLLM(cfg(), { system: 'SYS', text: '질문' }, { session: sess({ previousId: 'v1_OLD', onId: (i) => log.push(`id:${i}`), onReset: (ok) => log.push(`reset:${ok}`) }) }));
-  assert.equal(result, '새 대화 답');
+  const { sent } = await withFetch(
+    [json({ error: { message: 'Requested entity was not found.' } }, 404), json({ error: { message: 'boom' } }, 500)],
+    async () => { await assert.rejects(callLLM(cfg(), { text: 'q' }, { session: sess({ previousId: 'v1_OLD', onReset: (ok) => log.push(ok), onId: () => assert.fail('실패했으니 id 없음') }) }), (e) => e.code === 'server'); });
   assert.equal(sent.length, 2);
-  assert.equal(sent[0].body.previous_interaction_id, 'v1_OLD');
-  assert.ok(!('previous_interaction_id' in sent[1].body));
-  assert.equal(sent[1].body.input, '[프로크리에이트 안내]\n\n질문');
-  assert.deepEqual(log, ['reset:true', 'id:v1_NEW']);
+  assert.deepEqual(log, []);
+});
+
+test('이어 가던 id가 없으면(첫 턴) 404·400도 다시 보내지 않는다', async () => {
+  for (const status of [404, 400]) {
+    const { sent } = await withFetch([json({ error: { message: 'x' } }, status)], async () => {
+      await assert.rejects(callLLM(cfg(), { text: 'q' }, { session: sess() }));
+    });
+    assert.equal(sent.length, 1);
+  }
 });
 
 test('키 오류(403)는 새로 시작해도 소용없으니 다시 보내지 않고, 키는 오류문에서 가려진다', async () => {
@@ -138,24 +160,6 @@ test('스트림 중간에 error 이벤트가 오면 실패하고 id를 알리지
     await assert.rejects(callLLM(cfg(), { text: 'q' }, { onDelta: () => {}, session: sess({ onId: (i) => ids.push(i) }) }));
   });
   assert.deepEqual(ids, []);
-});
-
-test('대화와 상관없는 404·400(모델명, 안전 필터 …)은 다시 보내지 않는다', async () => {
-  for (const [status, message] of [[404, 'models/gemini-x is not found'], [400, 'Request blocked by safety filter'], [422, 'bad']]) {
-    const { sent } = await withFetch([json({ error: { message } }, status)], async () => {
-      await assert.rejects(callLLM(cfg(), { text: 'q' }, { session: sess({ previousId: 'v1_A', onReset: () => assert.fail('알리면 안 돼요') }) }));
-    });
-    assert.equal(sent.length, 1, `${status} ${message}`);
-  }
-});
-
-test('새로 시작해도 실패하면 onReset(false): 죽은 대화를 잊게 하고, 토스트용 true는 부르지 않는다', async () => {
-  const log = [];
-  const { sent } = await withFetch(
-    [json({ error: { message: 'Interaction v1_OLD not found' } }, 404), json({ error: { message: 'boom' } }, 500)],
-    async () => { await assert.rejects(callLLM(cfg(), { text: 'q' }, { session: sess({ previousId: 'v1_OLD', onReset: (ok) => log.push(ok), onId: () => assert.fail('실패했으니 id 없음') }) })); });
-  assert.equal(sent.length, 2);
-  assert.deepEqual(log, [false]);
 });
 
 test('이상한 id(객체, 숫자, 공백, 너무 긴 값)는 저장하지 않는다', async () => {

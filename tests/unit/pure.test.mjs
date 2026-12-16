@@ -181,13 +181,11 @@ test('nextFix: 코치 답장의 "다음에 고칠 것" 줄만 뽑고, 없으면 
   assert.equal(nextFix(undefined), '');
 });
 
-test('parseBackup: 남이 준 백업은 "Google 서버에 저장"을 켜지 못한다. 프로젝트의 대화 id도 받지 않는다', () => {
-  const raw = (c, p) => JSON.stringify({ app: 'drawing-coach', version: 1, connections: [c], projects: [p], images: [], records: [] });
-  const proj = { id: 'p1', name: 'P', session: { connId: 'c1', id: 'v1_secret', at: 1 } };
-  for (const session of [true, 'yes', undefined]) {
-    const ok = parseBackup(raw({ id: 'c1', provider: 'gemini', name: 'g', model: 'm', apiKey: '', session }, proj));
-    assert.equal(ok.connections[0].session, false);
-    assert.equal(ok.projects[0].session, undefined);
-    assert.equal(JSON.stringify(ok).includes('v1_secret'), false);
-  }
+test('parseBackup: 프로젝트의 대화 id는 받지 않는다 (키와 서버 기록에 묶인 값)', () => {
+  const raw = JSON.stringify({ app: 'drawing-coach', version: 1, connections: [{ id: 'c1', provider: 'gemini', name: 'g', model: 'm', apiKey: '', session: true }],
+    projects: [{ id: 'p1', name: 'P', session: { connId: 'c1', id: 'v1_secret', at: 1 } }], images: [], records: [] });
+  const ok = parseBackup(raw);
+  assert.equal(ok.projects[0].session, undefined);
+  assert.equal(ok.connections[0].session, undefined); // 옛 체크박스 값도 남기지 않는다
+  assert.equal(JSON.stringify(ok).includes('v1_secret'), false);
 });
