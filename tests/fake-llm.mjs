@@ -25,6 +25,8 @@ export function cannedReply(prompt) {
   if (/"안녕"이라고만/.test(prompt)) return '안녕';
   const fill = prompt.match(/서로 다른 레퍼런스 그림 (\d+)장의/);
   if (fill) return Array.from({ length: Number(fill[1]) }, (_, i) => `${i + 1}. A pastel storybook-style character study number ${i + 1}, thick outer contour, two-tone cel shading.`).join('\n');
+  if (/졸업 시험 원본/.test(prompt))
+    return '잘 따라 그렸어요. 계속 이대로!\n\n가장 먼저 고칠 점: 명암 단계를 또렷하게.\n\n- 선/형태: 7/10 — 안정적이에요\n- 비율: 7/10 — 좋아요\n- 명암: 6/10 — 단계가 흐려요\n- 색: 7/10 — 맞아요\n- 질감·브러시: 6/10 — 무난해요\n- 구도: 7/10 — 좋아요\n- 선 안정성: 7/10 — 떨림 없음\n- 형태 관찰: 7/10 — 좋아요\n- 비율 감각: 7/10 — 좋아요\n- 명암·색 이해: 6/10 — 대체로 맞아요';
   if (/수준을 재려고/.test(prompt))
     return '선이 자신 있어요. 계속 그려 봐요!\n\n가장 먼저 고칠 점: 외곽선 굵기 차이를 더 크게.\n\n- 선/형태: 7/10 — 외곽선이 깔끔해요\n- 비율: 6/10 — 머리가 조금 커요\n- 명암: 5/10 — 2단 음영이 흐려요\n- 색: 6/10 — 파스텔 톤은 맞아요\n- 질감·브러시: 4/10 — 질감이 없어요\n- 구도: 5/10 — 중앙에 몰렸어요\n- 선 안정성: 6/10 — 떨림이 조금 있어요\n- 형태 관찰: 5/10 — 단순화는 좋아요\n- 비율 감각: 5/10 — 팔이 짧아요\n- 명암·색 이해: 5/10 — 대체로 맞아요';
   if (/이미지 지시문을 써 줘/.test(prompt)) return 'A pastel storybook-style hand study, thick outer contour, two-tone cel shading, plain background.';

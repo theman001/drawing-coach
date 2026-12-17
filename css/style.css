@@ -525,3 +525,10 @@ details.adv summary { cursor: pointer; min-height: var(--touch); display: flex; 
 .ch-table th, .ch-table td { text-align: left; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--c-line); }
 .level-goal { margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--c-accent-soft); color: var(--c-ink-2); font-size: var(--fs-small); }
 .level-goal strong { color: var(--c-accent); }
+.level-exam { margin: var(--sp-4) 0; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r-lg); }
+.level-exam h3 { font-size: var(--fs-small); margin: 0 0 var(--sp-1); }
+.exam-pass { margin: var(--sp-3) 0; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--c-accent-soft); color: var(--c-ink-2); }
+.exam-pass p { margin: 0 0 var(--sp-2); }
+.exam-charts { margin-top: var(--sp-3); }
+.ch-line { fill: none; stroke: var(--c-accent); stroke-width: 2; stroke-linejoin: round; }
+.ch-mark { stroke: var(--c-ink-4); stroke-width: 1; stroke-dasharray: 4 3; }

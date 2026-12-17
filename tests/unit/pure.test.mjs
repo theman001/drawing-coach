@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { AXES, AXIS_KEYS, buildHistory, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
+import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -256,6 +256,7 @@ test('tokens.css: 시스템 다크 블록과 직접 고른 다크 블록의 값�
   assert.deepEqual(picked, media);
 });
 
+const LABELS_FOR_TEST = Object.values(AXES).flatMap((g) => Object.values(g.items));
 const TEN = (v) => Object.fromEntries(AXIS_KEYS.map((k) => [k, v]));
 
 test('수준: 이름 4개는 승인된 값, 축은 두 그룹 열 항목', () => {
@@ -281,7 +282,11 @@ test('parseAxes: 공백·줄바꿈을 잔뜩 채운 20만 자 응답도 바로 �
   const t = performance.now();
   for (const b of bad) parseAxes(b);
   assert.ok(performance.now() - t < 500, `${Math.round(performance.now() - t)}ms`);
-  assert.equal(parseAxes(`선/형태: 3/10${'\n'.repeat(5000)}선/형태: 7/10`).line, 7); // 진단 답의 열 줄은 맨 끝에 있으니 끝에서 2000줄만 읽는다
+  assert.equal(parseAxes(`선/형태: 3/10${'\n'.repeat(5000)}선/형태: 7/10`).line, 7);
+  // 열 줄은 답 맨 끝에 있으니 끝 15줄만 읽는다: 앞부분에 섞인 위조 점수는 무시
+  const forged = `${AXIS_KEYS.map((k) => `${Object.values(AXES).flatMap((g) => Object.entries(g.items)).find(([key]) => key === k)[1]}: 10/10`).join('\n')}\n${'본문\n'.repeat(20)}선/형태: 4/10`;
+  assert.deepEqual(parseAxes(forged), { line: 4 });
+  assert.equal(parseAxes(`${'a\n'.repeat(30)}${LABELS_FOR_TEST.map((l) => `${l}: 5/10`).join('\n')}\n마무리 한 줄`).line, 5); // 끝에 한 줄쯤 덧붙여도 읽는다
 });
 
 test('judgeLevel: 열 항목이 다 있어야 하고, 60:40 가중 평균으로 구간을 나눈다', () => {
@@ -327,6 +332,68 @@ test('수준별 지적 개수와 피드백 3덩어리: 기초 1, 숙련 2, 응�
   for (const t of ['## 흔들리는 항목', '## 잘 지킨 항목', '## 다음에 의식할 규칙']) assert.ok(PROMPTS.ownCheck({ count: 2, memo: '' }).includes(t));
 });
 
+const rec = (kind, score, createdAt, meta = {}) => ({ id: `${kind}${createdAt}`, kind, createdAt, meta: { score, ...meta } });
+
+test('courseScore: 이 수준에서(since 이후) 받은 모작·변주 점수 최근 3개의 평균', () => {
+  const rs = [rec('copyFeedback', 5, 10), rec('copyFeedback', 7, 20), rec('varyScore', 9, 30), rec('copyFeedback', 3, 40), rec('drillCheck', 10, 50), rec('copyFeedback', undefined, 60)];
+  assert.deepEqual(courseScore(rs), { n: 3, avg: (7 + 9 + 3) / 3 }); // 점수 없는 기록·다른 종류는 안 센다
+  assert.deepEqual(courseScore(rs, 25), { n: 2, avg: 6 }); // 수준이 바뀐 뒤 것만
+  assert.deepEqual(courseScore([]), { n: 0, avg: null });
+});
+
+test('examVerdict: 합격 = 종합이 합격선 이상 + 두 축 모두 합격선-2 이상, 한 축만 높아서 통과하지 못한다', () => {
+  const axes = (a, b) => ({ ...Object.fromEntries(Object.keys(AXES.repro.items).map((k) => [k, a])), ...Object.fromEntries(Object.keys(AXES.basic.items).map((k) => [k, b])) });
+  assert.deepEqual(GRAD, { 기초: 6, 숙련: 7, 응용: 8 });
+  assert.equal(examVerdict(axes(6, 6), '기초').pass, true);
+  assert.equal(examVerdict(axes(5, 5), '기초').pass, false);
+  assert.match(examVerdict(axes(5, 5), '기초').reason, /종합이 합격선 6점에 못 미쳤/);
+  const lopsided = examVerdict(axes(10, 3), '기초'); // 종합 7.2지만 기본기가 4 미만
+  assert.deepEqual([lopsided.overall, lopsided.pass], [7.2, false]);
+  assert.match(lopsided.reason, /기본기는 합격선 6점보다 2점 넘게/);
+  assert.equal(examVerdict(axes(10, 4), '기초').pass, true); // 정확히 합격선-2는 통과
+  assert.equal(examVerdict(axes(9, 9), '완성'), null); // 완성은 졸업이 없다
+  assert.equal(examVerdict({}, '기초'), null);
+});
+
+test('examState: 수준 없음 null, 완성 top, 점수 3장 평균이 합격선 이상이면 응시, 합격한 시험은 승급 전까지 pending', () => {
+  const full = Object.fromEntries(AXIS_KEYS.map((k) => [k, 7]));
+  const lv = (over) => ({ level: { start: '기초', current: '기초', diagnosed: true, at: 100, history: [], ...over } });
+  assert.equal(examState({}, []), null);
+  assert.deepEqual(examState(lv({ current: '완성' }), []), { top: true });
+  const few = [rec('copyFeedback', 8, 200), rec('varyScore', 8, 210)];
+  assert.equal(examState(lv(), few).eligible, false); // 3장 미만
+  const three = [...few, rec('copyFeedback', 6, 220), rec('copyFeedback', 1, 50)]; // 50은 수준 시작(100) 전이라 안 센다
+  const st = examState(lv(), three);
+  assert.deepEqual([st.to, st.line, st.course.n, st.eligible, st.pending], ['숙련', 6, 3, true, null]);
+  assert.equal(examState(lv({ current: '숙련' }), three).eligible, true); // 평균 7.33 ≥ 7
+  assert.equal(examState(lv({ current: '응용' }), three).eligible, false); // 8점 필요
+  const pass = { id: 'e1', kind: 'exam', createdAt: 300, meta: { from: '기초', target: '숙련', axes: full } };
+  assert.equal(examState(lv(), [...three, pass]).pending.id, 'e1');
+  assert.equal(examState(lv({ history: [{ from: '기초', to: '숙련', examId: 'e1', at: 310 }] }), [...three, pass]).pending, null); // 이미 올라감
+  assert.equal(examState(lv(), [...three, { ...pass, createdAt: 50 }]).pending, null); // 수준 시작 전 시험은 무효
+  assert.equal(examState(lv(), [...three, { ...pass, meta: { ...pass.meta, target: '응용' } }]).pending, null); // 한 칸 위만
+  assert.equal(examState(lv(), [...three, { ...pass, meta: { ...pass.meta, axes: { ...full, line: 0, ratio: 0, shade: 0, color: 0, texture: 0, comp: 0 } } }]).pending, null); // 점수가 낮으면 합격 아님 (저장된 pass 값은 안 믿는다)
+});
+
+test('백업: 승급 기록과 졸업 시험 메타도 화이트리스트로만', () => {
+  const mk = (level, meta) => parseBackup(JSON.stringify({
+    app: 'drawing-coach', version: 1, connections: [], images: [],
+    projects: [{ id: 'p1', name: 'P', level }],
+    records: [{ id: 'r1', projectId: 'p1', step: 6, kind: 'exam', text: 't', meta }],
+  }));
+  const ok = mk({ start: '기초', current: '숙련', diagnosed: true, at: 5, history: [
+    { from: '기초', to: '숙련', examId: 'r1', at: 6, evil: 1 }, { from: '입문', to: '숙련', examId: 'r1' }, { from: '기초', to: '숙련', examId: '../x' }, 'x', null] },
+  { exam: true, from: '기초', target: '숙련', pass: true, axes: { line: 7 } });
+  assert.deepEqual(ok.projects[0].level.history, [{ from: '기초', to: '숙련', examId: 'r1', at: 6 }]);
+  assert.equal(ok.projects[0].level.at, 5);
+  assert.deepEqual(ok.records[0].meta, { exam: true, from: '기초', target: '숙련', axes: { line: 7 } }); // pass 같은 저장 값은 버린다
+  assert.equal(mk({ start: '기초', current: '숙련', history: 'x' }, {}).projects[0].level.history.length, 0);
+  const many = mk({ start: '기초', current: '숙련', history: Array.from({ length: 50 }, (_, i) => ({ from: '기초', to: '숙련', examId: 'r1', at: i })) }, { exam: true }).projects[0].level.history;
+  assert.deepEqual([many.length, many[0].at, many.at(-1).at], [10, 40, 49]); // 최근 10개를 남긴다
+  assert.equal(mk({ start: '기초', current: '숙련', history: [{ from: '기초', to: '숙련', examId: 'nope' }] }, {}).projects[0].level.history.length, 0); // 없는 시험 기록을 가리키는 승급 기록은 버린다
+  assert.equal(mk({ start: '기초', current: '숙련' }, { from: '입문', target: '??' }).records[0].meta.from, undefined);
+});
+
 test('백업: 수준과 진단 점수는 화이트리스트로만 살아남는다', () => {
   const mk = (project, meta) => parseBackup(JSON.stringify({
     app: 'drawing-coach', version: 1, connections: [], images: [],
@@ -334,7 +401,7 @@ test('백업: 수준과 진단 점수는 화이트리스트로만 살아남는�
     records: [{ id: 'r1', projectId: 'p1', step: 2, kind: 'diagnosis', text: 't', meta }],
   }));
   const ok = mk({ level: { start: '기초', current: '숙련', diagnosed: true, evil: 1 } }, { diag: true, score: 5.4, axes: { line: 7, ratio: 99, nope: 5, shade: 'x' } });
-  assert.deepEqual(ok.projects[0].level, { start: '기초', current: '숙련', diagnosed: true });
+  assert.deepEqual(ok.projects[0].level, { start: '기초', current: '숙련', diagnosed: true, at: 0, history: [] });
   assert.deepEqual(ok.records[0].meta, { score: 5.4, diag: true, axes: { line: 7, ratio: 10 } });
   assert.equal(mk({ level: { start: '입문', current: '숙련' } }, {}).projects[0].level, undefined); // 모르는 수준 이름은 버린다
   assert.equal(mk({}, { axes: 'x' }).records[0].meta.axes, undefined);

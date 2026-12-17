@@ -37,6 +37,13 @@ const time = (v) => (Number.isFinite(v) ? v : Date.now());
 const num = (v) => (Number.isFinite(v) ? v : 0);
 const step = (v) => (Number.isInteger(v) && v >= 1 && v <= 6 ? v : fail('단계 번호가 잘못됐어요.'));
 const id = (v, what) => (typeof v === 'string' && ID.test(v) ? v : fail(`${what} id가 잘못됐어요.`));
+/** 수준: 이름 4개 중 하나일 때만, 승급 기록은 이름·시험 기록 id 형식이 맞는 것만 */
+const level = (v) => (LEVEL_NAMES.includes(v?.start) && LEVEL_NAMES.includes(v?.current) ? {
+  start: v.start, current: v.current, diagnosed: v.diagnosed === true, at: num(v.at),
+  history: (Array.isArray(v.history) ? v.history : [])
+    .filter((x) => LEVEL_NAMES.includes(x?.from) && LEVEL_NAMES.includes(x?.to) && typeof x.examId === 'string' && ID.test(x.examId))
+    .map((x) => ({ from: x.from, to: x.to, examId: x.examId, at: num(x.at) })).slice(-10), // 최근 10개 (마지막 승급이 "올라온 수준" 문구를 정한다)
+} : undefined);
 const sameOrigin = (url, base) => { try { return new URL(url).origin === new URL(base).origin; } catch { return false; } };
 
 function dataUrlToBlob(url) {
@@ -82,8 +89,7 @@ export function parseBackup(text) {
     styleSheet: str(p.styleSheet),
     mySheet: str(p.mySheet),
     fillRefs: p.fillRefs === true,
-    level: LEVEL_NAMES.includes(p.level?.start) && LEVEL_NAMES.includes(p.level?.current)
-      ? { start: p.level.start, current: p.level.current, diagnosed: p.level.diagnosed === true } : undefined,
+    level: level(p.level),
     done: Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n, p.done?.[n] === true])),
     createdAt: time(p.createdAt),
     updatedAt: time(p.updatedAt),
@@ -104,6 +110,8 @@ export function parseBackup(text) {
     for (const k of ['subject', 'focus', 'originalId', 'assignmentId']) if (typeof r?.meta?.[k] === 'string') meta[k] = r.meta[k].slice(0, 200);
     if (Number.isFinite(r?.meta?.score)) meta.score = Math.min(10, Math.max(0, r.meta.score));
     if (r?.meta?.diag === true) meta.diag = true;
+    if (r?.meta?.exam === true) meta.exam = true;
+    for (const k of ['from', 'target']) if (LEVEL_NAMES.includes(r?.meta?.[k])) meta[k] = r.meta[k]; // 졸업 시험의 현재·목표 수준
     if (r?.meta?.axes && typeof r.meta.axes === 'object') { // 진단의 열 항목 점수: 아는 키만, 0~10 숫자만
       const axes = {};
       for (const k of AXIS_KEYS) if (Number.isFinite(r.meta.axes[k])) axes[k] = Math.min(10, Math.max(0, r.meta.axes[k]));
@@ -115,6 +123,9 @@ export function parseBackup(text) {
       meta, model: str(r.model, 300), createdAt: time(r.createdAt),
     };
   });
+
+  const examIds = new Set(records.filter((r) => r.kind === 'exam').map((r) => r.id)); // 승급 기록은 실제 시험 기록을 가리킬 때만
+  for (const p of projects) if (p.level) p.level.history = p.level.history.filter((x) => examIds.has(x.examId));
 
   const def = Array.isArray(d.meta) ? d.meta.find((m) => m?.key === 'defaultConnectionId' && cids.has(m.value)) : null;
   return {

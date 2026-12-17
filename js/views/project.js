@@ -3,9 +3,9 @@ import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP } from '../llm.js';
 import { md } from '../markdown.js';
-import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepFocus, stepOf } from '../steps.js';
+import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepFocus, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
-import { levelCard } from './level.js';
+import { levelCard, measured, radars } from './level.js';
 import { firstOpenStep, nextFix } from './projects.js';
 
 // 받침이 있으면(ㄹ 제외) '으로', 아니면 '로'
@@ -151,7 +151,17 @@ export async function projectView([id, stepStr], ctx) {
         delete meta.axes; delete meta.score;
         const axes = parseAxes(reply);
         const j = judgeLevel(axes);
-        if (j) { meta.axes = axes; meta.score = j.overall; levelPatch = { level: { start: j.level, current: j.level, diagnosed: true } }; }
+        if (j) { // 승급한 적이 있으면 시작 수준과 기록은 그대로 두고 지금 수준만 다시 정한다
+          const old = project.level;
+          meta.axes = axes; meta.score = j.overall;
+          levelPatch = { level: { start: old?.history?.length ? old.start : j.level, current: j.level, diagnosed: true, at: Date.now(), history: old?.history ?? [] } };
+        }
+      }
+      if (kind === 'exam') { // 합격은 저장하지 않고 axes와 합격선에서 다시 계산한다 (examVerdict)
+        delete meta.axes; delete meta.score;
+        const axes = parseAxes(reply);
+        const v = examVerdict(axes, meta.from);
+        if (v) { meta.axes = axes; meta.score = v.overall; }
       }
       await save(nextChat ? { session: { connId: conn.id, base: conn.baseUrl || '', model: conn.model, id: nextChat, at: Date.now(), start: chatStart } } : undefined); // before the record: if this fails, the rollback below leaves no record pointing at a deleted image
       await put('records', {
@@ -205,6 +215,54 @@ export async function projectView([id, stepStr], ctx) {
         runAI({ kind: 'diagnosis', text: PROMPTS.diagnosis({ sheet: project.styleSheet, memo: memo.value }), existing: [original], files: picker.files, fileKind: 'diag', meta: { originalId: original.id }, statusEl: diagStatus });
       })),
       diagStatus);
+  }
+
+  const examStatus = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' }); // 6단계 졸업 시험
+  const promote = async (rec) => {
+    const old = project.level;
+    if (old.current !== rec.meta.from) return; // 이미 올라갔다 (버튼을 두 번 눌러도 기록이 한 번만 쌓인다)
+    const at = Date.now();
+    await save({ level: { ...old, current: rec.meta.target, at, history: [...(old.history ?? []), { from: old.current, to: rec.meta.target, examId: rec.id, at }] } });
+    toast(`${rec.meta.target} 수준으로 올라갔어요. 축하해요!`, 'success');
+    ctx.refresh();
+  };
+
+  /** 6단계: 졸업 시험. 코스 점수가 기준에 닿으면 다음 수준 난이도의 시험 그림을 만들고, 한 번 따라 그려 두 축으로 채점한다. */
+  function examBox() {
+    const st = examState(project, recs);
+    if (!st) return section('졸업 시험', h('p', { class: 'hint' }, '먼저 2단계에서 수준을 진단하거나, 오른쪽 "내 실력"에서 수준을 골라 주세요.'));
+    if (st.top) return section('졸업 시험', h('p', { class: 'muted' }, '완성은 가장 높은 수준이라 졸업 시험이 없어요.'));
+    const from = project.level.current;
+    const head = [
+      h('p', { class: 'muted' }, `${from} → ${st.to} 졸업 시험이에요. 합격선은 종합 ${st.line}점이고, 재현도·기본기 둘 다 ${st.line - 2}점 이상이어야 해요. 코스 점수(이 수준에서 받은 모작·변주 점수 최근 3장 평균)가 ${st.line}점 이상인 동안에는 몇 번이든 다시 볼 수 있어요.`),
+      h('p', { class: 'small' }, `코스 점수: ${st.course.n ? `최근 ${st.course.n}장 평균 ${st.course.avg.toFixed(1)}점` : '아직 없어요'} (필요 ${st.line}점, 3장 이상)`)];
+    if (st.pending) return section('졸업 시험', ...head,
+      h('div', { class: 'exam-pass' },
+        h('p', {}, h('strong', {}, '합격했어요!'), ` ${st.to} 수준으로 올라갈까요? 지금 올라가지 않아도 합격한 시험은 졸업 작품으로 남아요.`),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: () => promote(st.pending) }, `${st.to} 수준으로 올라가기`))));
+    if (!st.eligible) return section('졸업 시험', ...head, h('p', { class: 'hint' }, st.course.n < 3
+      ? `모작·변주 점수가 ${3 - st.course.n}장 더 필요해요. (3단계 모작 피드백, 5단계 일치도 채점)`
+      : `평균이 ${st.line}점에 닿으면 응시할 수 있어요. 3·5단계에서 점수를 더 올려 봐요.`));
+    const used = new Set(recs.filter((r) => r.kind === 'exam' && r.meta?.axes).map((r) => r.meta.originalId)); // 채점이 끝난 시험은 그 그림을 다시 못 쓴다 (다시 보려면 새 그림)
+    const imgRec = recs.find((r) => r.kind === 'practiceImage' && r.meta?.exam && r.meta.target === st.to && !used.has(r.imageIds?.[0]));
+    const original = imgRec && imgById.get(imgRec.imageIds?.[0]);
+    const picker = filePicker({ multiple: false, label: '시험 그림을 따라 그린 내 그림을 고르거나 끌어다 놓으세요' });
+    const memo = memoBox('exam-memo');
+    return section('졸업 시험', ...head,
+      h('div', { class: 'pair' },
+        h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '① 시험 그림 만들기')),
+          original && h('div', { class: 'thumbs' }, thumb(original, '시험 그림')),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ai-btn', id: 'exam-make', onclick: () =>
+            runAI({ kind: 'practiceImage', draw: true, text: PROMPTS.practiceImageExam({ to: st.to }), meta: { exam: true, target: st.to }, statusEl: examStatus }) }, original ? '다시 만들기' : '시험 그림 만들기')),
+          h('p', { class: 'small muted' }, `시험을 볼 때마다 이미지 1장을 새로 만들어서 이미지 모델 요금이 들어요. 누를 때만 만들어요.`)),
+        h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '② 내 모작 올리기')), picker.el)),
+      field('③ 메모 (선택)', memo),
+      h('div', { class: 'row' }, aiBtn('졸업 시험 제출', () => {
+        if (!original) return toast('먼저 시험 그림을 만들어 주세요.', 'warn');
+        if (!picker.files.length) return toast('따라 그린 그림을 올려 주세요.', 'warn');
+        runAI({ kind: 'exam', text: PROMPTS.exam({ sheet: project.styleSheet, memo: memo.value, from, to: st.to }), existing: [original], files: picker.files, fileKind: 'exam', meta: { originalId: original.id, from, target: st.to }, statusEl: examStatus });
+      })),
+      examStatus);
   }
 
   /** Selectable reference tiles (checkbox or radio). */
@@ -485,6 +543,7 @@ export async function projectView([id, stepStr], ctx) {
             runAI({ kind: 'ownCheck', text: PROMPTS.ownCheck({ count: picker.files.length, memo: memo.value }), files: picker.files, fileKind: 'own' });
           })),
           status),
+        examBox(),
       ];
     },
   };
@@ -518,6 +577,7 @@ export async function projectView([id, stepStr], ctx) {
     if (!boxes.length || boxes.some((x) => !x)) return md(r.text);
     return [intro.trim() && md(intro), h('div', { class: 'rule-boxes' }, boxes.map((x) => h('section', { class: `rule-box ${x.tone}` }, h('h4', {}, x.title), md(x.text))))];
   }
+  const allMeasured = measured(records); // 시험 기록 카드마다 다시 계산하지 않게 한 번만
   const numOf = (r) => ofKind(r.kind).length - ofKind(r.kind).indexOf(r); // 만든 순서 번호 (#1이 가장 오래된 것)
 
   const recordCard = (r) => {
@@ -525,10 +585,12 @@ export async function projectView([id, stepStr], ctx) {
     const score = r.meta?.score;
     const fix = r.kind === 'copyFeedback' && nextFix(r.text);
     const judged = r.kind === 'diagnosis' && judgeLevel(r.meta?.axes);
+    const verdict = r.kind === 'exam' && examVerdict(r.meta?.axes, r.meta?.from);
     return h('article', { class: 'record', 'data-kind': r.kind },
       h('header', { class: 'record-head' },
         h('span', { class: 'badge accent' }, KIND_LABEL[r.kind] || r.kind, FEEDBACK_KINDS.includes(r.kind) && ` #${numOf(r)}`),
-        r.kind === 'practiceImage' && h('span', { class: 'badge' }, r.meta?.diag ? '진단 그림' : 'AI 생성'),
+        r.kind === 'practiceImage' && h('span', { class: 'badge' }, r.meta?.diag ? '진단 그림' : r.meta?.exam ? '시험 그림' : 'AI 생성'),
+        verdict && h('span', { class: `badge ${verdict.pass ? 'ok' : 'warn'}` }, verdict.pass ? '합격' : '불합격'),
         r.meta?.subject && h('span', { class: 'badge soft' }, r.meta.subject),
         r.meta?.focus && h('span', { class: 'badge soft' }, r.meta.focus),
         (r.kind === 'varyScore' || Number.isFinite(score)) && h('span', { class: `badge ${Number.isFinite(score) ? (score >= 7 ? 'ok' : 'accent') : 'soft'}` }, Number.isFinite(score) ? `${score}/10` : '점수 못 읽음'),
@@ -540,6 +602,10 @@ export async function projectView([id, stepStr], ctx) {
         ? [h('p', { class: 'muted small' }, 'AI가 만든 그림이에요. 따라 그리는 재료로만 쓰고, 그림체는 레퍼런스와 스타일 시트를 기준으로 봐요.'),
            h('details', { class: 'brief' }, h('summary', {}, '이미지 지시문 보기'), md(r.text))]
         : body(r),
+      r.kind === 'exam' && (verdict
+        ? [h('p', { class: 'small muted' }, `종합 ${verdict.overall} (합격선 ${verdict.line}) · 재현도 ${verdict.repro} · 기본기 ${verdict.basic}${verdict.reason ? ` — ${verdict.reason}` : ''}`),
+           h('div', { class: 'exam-charts' }, radars(r, allMeasured.find((m) => m.createdAt < r.createdAt)))]
+        : h('p', { class: 'hint warn' }, '열 항목 점수를 읽지 못했어요. "다시 받기"를 눌러 주세요. (시험 그림은 아직 쓰이지 않았어요)')),
       r.kind === 'diagnosis' && (judged
         ? h('p', { class: 'small muted' }, `추정 수준 ${judged.level} · 재현도 ${judged.repro} · 기본기 ${judged.basic}`)
         : h('p', { class: 'hint warn' }, '열 항목 점수를 읽지 못했어요. "다시 받기"를 누르거나, 오른쪽 "내 실력"에서 수준을 직접 골라 주세요.')),
@@ -550,7 +616,7 @@ export async function projectView([id, stepStr], ctx) {
           toast('스타일 시트로 저장했어요! 위 편집창에서 다듬을 수 있어요.', 'success');
           ctx.refresh();
         } }, '이 결과를 스타일 시트로 사용'),
-        r.prompt && h('button', { type: 'button', class: 'btn', onclick: () => retry(r) }, r.kind === 'practiceImage' ? '다시 만들기' : '다시 받기'),
+        r.prompt && !(r.kind === 'exam' && r.meta?.axes) && h('button', { type: 'button', class: 'btn', onclick: () => retry(r) }, r.kind === 'practiceImage' ? '다시 만들기' : '다시 받기'), // 채점된 시험은 다시 돌려 점수를 바꾸지 못하게
         h('button', { type: 'button', class: 'btn danger', onclick: () => removeRecord(r) }, '삭제')));
   };
   // 같은 종류의 피드백은 가장 최근 것만 펼치고 나머지는 한 줄로 접는다.
@@ -655,8 +721,9 @@ export async function projectView([id, stepStr], ctx) {
     h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, stepper),
     h('div', { class: 'step-layout' },
       h('div', { class: 'step-main' }, ...WORK[step.key]().filter(Boolean), records_),
-      h('aside', { class: 'step-aside' }, coachNote, levelCard({ project, records: recs, here2: n === 2, onPick: async (name) => {
-        await save({ level: { start: project.level?.start ?? name, current: name, diagnosed: false } });
+      h('aside', { class: 'step-aside' }, coachNote, levelCard({ project, records: recs, exam: examState(project, recs), step: n, refresh: ctx.refresh, onPromote: promote, onPick: async (name) => {
+        const old = project.level;
+        await save({ level: { start: old?.start ?? name, current: name, diagnosed: false, at: Date.now(), history: old?.history ?? [] } });
         toast(`수준을 ${name}${toward(name)} 바꿨어요.`, 'success');
         ctx.refresh();
       } }))),

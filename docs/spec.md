@@ -59,8 +59,8 @@ AI는 **대신 그려 주지 않고** 관찰 포인트와 고치는 법만 알�
 | 저장소 | 키 | 필드 | 설명 |
 |---|---|---|---|
 | `connections` | `id` | `provider`, `name`, `model`, `imageModel`, `apiKey`, `baseUrl`, `createdAt`, `updatedAt` | AI 연결. `provider`는 `openai` \| `gemini` \| `xai`. 키는 **평문** 저장 |
-| `projects` | `id` | `name`, `goal`, `styleDesc`, `connectionId`, `styleSheet`, `mySheet`, `done{1..6: bool}`, `level{start, current, diagnosed}`, `session{connId, base, id, at}`, `createdAt`, `updatedAt` | 학습 프로젝트. `connectionId`가 `null`이면 기본 연결을 쓴다. `level`은 수준(기초·숙련·응용·완성, `docs/curriculum-redesign.md`)으로, 진단하거나 직접 고르기 전엔 없다. `session`은 이어 가는 서버 대화의 id(0.6.2). **백업에 넣지 않는다** |
-| `images` | `id` (색인 `projectId`) | `projectId`, `step`, `kind`, `blob`(JPEG), `width`, `height`, `createdAt` | 올린 그림. `kind`: `ref`(1단계), `copy`(3), `drill`(4), `variation`(5), `own`(6), `diag`(2단계 진단 모작), `gen`(AI 생성) |
+| `projects` | `id` | `name`, `goal`, `styleDesc`, `connectionId`, `styleSheet`, `mySheet`, `done{1..6: bool}`, `level{start, current, diagnosed, at, history[{from,to,examId,at}]}`, `session{connId, base, id, at}`, `createdAt`, `updatedAt` | 학습 프로젝트. `connectionId`가 `null`이면 기본 연결을 쓴다. `level`은 수준(기초·숙련·응용·완성, `docs/curriculum-redesign.md`)으로, 진단하거나 직접 고르기 전엔 없다. `at`은 현재 수준이 된 시각(코스 점수·졸업 시험은 이 뒤 것만 센다), `history`는 졸업 시험으로 올라간 기록(`examId` = 합격한 `exam` 기록)이다. `session`은 이어 가는 서버 대화의 id(0.6.2). **백업에 넣지 않는다** |
+| `images` | `id` (색인 `projectId`) | `projectId`, `step`, `kind`, `blob`(JPEG), `width`, `height`, `createdAt` | 올린 그림. `kind`: `ref`(1단계), `copy`(3), `drill`(4), `variation`(5), `own`(6), `diag`(2단계 진단 모작), `exam`(6단계 졸업 시험 모작), `gen`(AI 생성) |
 | `records` | `id` (색인 `projectId`) | `projectId`, `step`, `kind`, `text`, `prompt`, `imageIds[]`, `meta{}`, `model`, `createdAt` | AI 기록. `text`는 AI 응답 원문, `prompt`는 보낸 사용자 프롬프트, `model`은 "연결 이름 · 모델" |
 | `meta` | `key` | `value` | 현재는 `defaultConnectionId`(기본 연결)만 쓴다 |
 
@@ -76,7 +76,8 @@ AI는 **대신 그려 주지 않고** 관찰 포인트와 고치는 법만 알�
 | `varyScore` | 5 | 일치도 채점 | 결과 1장 | `subject`, `score`(0~10, 못 읽으면 없음) |
 | `ownCheck` | 6 | 일관성 체크 | 새 그림 2~4장 | 없음 |
 | `diagnosis` | 2 | 수준 진단 | 진단 그림 1 + 내 모작 1 | `originalId`, `score`(종합), `axes{열 항목 키: 0~10}` (못 읽으면 `axes`·`score` 없음) |
-| `practiceImage` | 2·4·5 | 연습·진단 그림 (AI 생성) | 없음 | `diag`(2단계 진단 그림이면 true), `subject`, `focus` |
+| `exam` | 6 | 졸업 시험 | 시험 그림 1 + 내 모작 1 | `originalId`, `from`(현재 수준), `target`(다음 수준), `score`(종합), `axes` (못 읽으면 `axes`·`score` 없음). **합격은 저장하지 않고** `axes`와 합격선에서 다시 계산한다 |
+| `practiceImage` | 2·4·5·6 | 연습·진단·시험 그림 (AI 생성) | 없음 | `diag`(진단 그림이면 true), `exam`(시험 그림이면 true)+`target`, `subject`, `focus` |
 
 `ID` 형식: `Date.now()`의 36진수 + `-` + 무작위 16진수 16자리.
 
@@ -401,11 +402,14 @@ AI 코치로 쓸 **AI 연결**을 등록하고 관리한다. 연결 하나는 �
 - 이미지: 진단 그림(가장 최근 `practiceImage` + `meta.diag`) + 내 모작. 프롬프트에 스타일 시트를 직접 싣는다(2단계는 기준 시트를 시스템 프롬프트에 넣지 않으므로).
 - 열 항목을 0~10 정수로 채점하게 하고, 답장 끝 열 줄(`항목: N/10 — 근거`)을 `parseAxes`가 읽는다. 재현도(선/형태, 비율, 명암, 색, 질감·브러시, 구도) 6 + 기본기(선 안정성, 형태 관찰, 비율 감각, 명암·색 이해) 4.
 - `judgeLevel`: 열 항목이 하나라도 비면 null(수준은 그대로, 기록에 "읽지 못했어요" 안내). 종합 = 재현도 60 : 기본기 40, 구간(초안) 4 미만 기초 / 6 미만 숙련 / 8 미만 응용 / 그 위 완성. 두 축이 2수준 넘게 벌어지면 약한 쪽 한 칸 위까지만.
-- 읽으면 `meta.axes`·`meta.score`를 남기고 `projects.level = { start, current, diagnosed: true }`로 정한다. 다시 진단하면 새 결과로 바꾼다(승급 기록은 이후 단계에서 추가).
+- 읽으면 `meta.axes`·`meta.score`를 남기고 `projects.level = { start, current, diagnosed: true, at, history }`로 정한다. 다시 진단하면 지금 수준을 새 결과로 바꾼다(승급한 적이 있으면 `start`·`history`는 그대로).
 
 **"내 실력" 카드** (모든 단계 화면의 오른쪽, `js/views/level.js`)
 - 현재 수준과 그 수준의 요구 실력·그림체 기준, 재현도·기본기 레이더 차트 2개(`js/chart.js`, 인라인 SVG, 0~10 고정 눈금), 직전 진단은 점선으로 겹친다. 같은 값을 "표로 보기"로 접어 둔다.
-- 수준 직접 바꾸기: `current`만 바꾸고 `diagnosed`는 false, 시작 수준(`start`)은 유지한다. 진단 전이면 고른 수준이 시작이 된다.
+- 수준 직접 바꾸기: `current`와 `at`만 바꾸고 `diagnosed`는 false, 시작 수준(`start`)과 `history`는 유지한다. 진단 전이면 고른 수준이 시작이 된다.
+- **측정** = 진단과 졸업 시험 기록(열 항목이 다 읽힌 것). 레이더는 최근 측정을 진하게, 직전 측정(측정이 3개 이상이면 "직전 대신 처음 진단과 비교" 선택 가능)을 점선으로 겹친다.
+- **종합 점수 추이**(측정이 2개 이상): 측정 순서대로 같은 간격의 꺾은선(0~10), 승급한 자리에 세로 점선과 수준 이름. 표로 보기를 접어 둔다.
+- **졸업 시험 상태**: 코스 점수(최근 3장 평균)와 응시 기준, 응시 가능이면 6단계 링크, 합격한 시험이 있으면 승급 버튼.
 - 프로젝트 목록 카드에 "수준 OOO"가 붙는다.
 
 ---
@@ -531,6 +535,16 @@ AI 코치로 쓸 **AI 연결**을 등록하고 관리한다. 연결 하나는 �
 - `images`에 `kind: own`, `step: 6` 행 2~4개, `records`에 `ownCheck` 행을 추가한다.
 - 완료 기준: 직접 체크.
 
+**졸업 시험** (6단계 맨 아래, `examBox`)
+- **응시 자격**: `projects.level`이 있고 가장 높은 수준(완성)이 아니며, **현재 수준이 된 뒤(`level.at` 이후) 받은 모작(`copyFeedback`)·변주(`varyScore`) 점수 최근 3개의 평균이 합격선 이상**일 때. 3개 미만이면 몇 장 더 필요한지 안내한다. 점수 자격이 유지되는 한 **몇 번이든 재응시**한다. 수준이 없으면 진단·수준 선택을, 완성이면 "졸업 시험이 없어요"를 보인다.
+- **합격선**(`GRAD`, 초안): 기초 → 숙련 6, 숙련 → 응용 7, 응용 → 완성 8. 응시 자격 기준과 같은 값이다.
+- **① 시험 그림 만들기**: 다음 수준 난이도(`LEVELS[].exam`)의 그림을 호출 2번(지시문 → 이미지)으로 만든다. 누를 때만, 이미지 요금이 든다고 먼저 알린다. 채점이 끝난 시험의 그림은 다시 쓸 수 없고 새로 만들어야 한다(점수를 못 읽은 시험의 그림은 남는다).
+- **② 내 모작 1장 + 메모 → 졸업 시험 제출** (`exam`): 진단과 같은 열 항목·답 형식(강점 → 고칠 점 → 끝 열 줄)으로 채점하고, 프롬프트에 다음 수준의 요구 실력을 싣는다. 합격 여부는 AI가 말하지 않는다.
+- **채점**(`examVerdict`): 합격 = 종합(재현도 60 : 기본기 40)이 합격선 이상 **그리고** 두 축 모두 합격선 − 2점 이상. 한 축만 높아서 통과할 수 없다. 사유(종합 미달 / 어느 축이 2점 넘게 낮음)를 기록 카드에 적는다. 채점된 시험에는 "다시 받기"가 없다(다시 돌려 점수를 바꾸지 못하게).
+- **결과 화면**: 기록 카드에 합격·불합격 배지, 종합·두 축 점수, "시험 전 vs 후" 레이더 차트(직전 측정과 겹침).
+- **합격 → 승급은 선택**: "OO 수준으로 올라가기"(6단계 시험 칸, 다른 단계에선 "내 실력" 카드). 누르면 `level.current = target`, `at = 지금`, `history`에 기록을 더한다. 올라가지 않아도 합격한 시험은 졸업 작품으로 남는다(`pending`). 수준을 직접 고르는 것도 계속 허용한다(`history`는 그대로, `at`만 새로 한다).
+- 새 수준에서는 코스 점수를 다시 쌓아야 한다.
+
 **성장 기록** (`#/project/:id/report`, `js/views/report.js`)
 - 6단계 맨 위의 "성장 기록" 칸과, 6단계를 완료 표시한 뒤 이동 줄의 "성장 기록 보기"로 들어간다(언제든 볼 수 있다).
 - 1단계 레퍼런스부터 6단계까지 **한 문서**: 머리(프로젝트명, 기간, 목표, 장수 요약, 범례) → "처음과 지금"(첫 모작 vs 최근 모작, 모작이 2개 이상일 때) → "점수 흐름"(모작·변주 점수 막대) → 1 수집(레퍼런스) → 2 해부(스타일 시트) → 3 모작(원본+내 모작+점수+다음에 고칠 것, AI가 채운 원본) → 4 드릴(과제·결과·AI 연습 그림) → 5 변주(적용 규칙·결과·점수·AI 소재 그림) → 6 자기화(내 시트·일관성 체크).
@@ -596,9 +610,9 @@ AI 코치로 쓸 **AI 연결**을 등록하고 관리한다. 연결 하나는 �
 | id 공통 | 문자열 `^[\w-]{1,64}$`. 어긋나면 거절 |
 | 연결 | **지원하지 않는 플랫폼의 연결은 빼고** 나머지를 불러온다(`toString` 같은 상속 키와 배열도 뺀다). 필드: 이름 200자, 모델·이미지 모델 200자, 키·Base URL 1,000자 |
 | 연결 Base URL | 플랫폼 공식 주소와 **출처(origin)가 같을 때만** 그대로 두고, 아니면 공식 주소로 되돌린다(남이 준 백업이 키를 다른 서버로 보내게 만들지 못하도록) |
-| 프로젝트 | (`session` 대화 id는 받지 않는다: 키와 서버 기록에 묶인 값이라) 이름 200자(비면 "이름 없는 프로젝트"), 목표·설명 5,000자, 시트 200,000자, `done`은 1~6 각각 `true`일 때만 참. `level`은 시작·현재 수준 이름이 둘 다 4개 중 하나일 때만 두고 `diagnosed`는 `true`일 때만 참(아니면 수준 없음). `connectionId`는 불러온 연결을 가리킬 때만 두고, 아니면 `null` |
+| 프로젝트 | (`session` 대화 id는 받지 않는다: 키와 서버 기록에 묶인 값이라) 이름 200자(비면 "이름 없는 프로젝트"), 목표·설명 5,000자, 시트 200,000자, `done`은 1~6 각각 `true`일 때만 참. `level`은 시작·현재 수준 이름이 둘 다 4개 중 하나일 때만 두고(아니면 수준 없음) `diagnosed`는 `true`일 때만 참, `at`은 숫자(아니면 0), `history`는 최대 10개이며 `from`·`to`가 수준 이름이고 `examId`가 id 형식인 항목만. `connectionId`는 불러온 연결을 가리킬 때만 두고, 아니면 `null` |
 | 이미지 | `dataUrl`이 `data:image/(png\|jpeg\|webp\|gif);base64,…`일 때만 받는다(SVG·외부 URL 거절). 존재하는 프로젝트를 가리켜야 하고, `step`은 1~6 정수, `kind`는 20자 |
-| 기록 | 존재하는 프로젝트, `step` 1~6, `text`·`prompt` 200,000자(문자열이 아니면 빈 값), `imageIds`는 id 형식 문자열만, `meta`는 `subject`·`focus`·`originalId`·`assignmentId`(200자)와 `score`(0~10으로 자름), `diag`(true만), `axes`(아는 열 항목 키만, 0~10 숫자로 자름)만, `model` 300자 |
+| 기록 | 존재하는 프로젝트, `step` 1~6, `text`·`prompt` 200,000자(문자열이 아니면 빈 값), `imageIds`는 id 형식 문자열만, `meta`는 `subject`·`focus`·`originalId`·`assignmentId`(200자)와 `score`(0~10으로 자름), `diag`·`exam`(true만), `from`·`target`(수준 이름만), `axes`(아는 열 항목 키만, 0~10 숫자로 자름)만, `model` 300자 |
 | meta | `defaultConnectionId`만, 그리고 불러온 연결을 가리킬 때만 |
 | 시각 값 | 숫자가 아니면 지금 시각 |
 

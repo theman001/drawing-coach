@@ -50,3 +50,37 @@ export function chartBlock(title, labels, series) {
     h('p', { class: 'ch-legend' }, series.map((s) => h('span', { class: `ch-key ${s.cls}` }, s.name))),
     h('details', { class: 'ch-details' }, h('summary', {}, '표로 보기'), valueTable(labels, series)));
 }
+
+const TW = 360, TH = 190, X0 = 36, X1 = 344, Y0 = 150, Y1 = 14;
+
+/**
+ * 종합 점수 추이(꺾은선). points: [{ label, kind, score }] 오래된 순, marks: [{ before: 점 번호, name }] 수준이 바뀐 자리.
+ * x는 측정 순서대로 같은 간격이다 (측정은 진단·졸업 시험에서만 생겨 드문드문하다).
+ */
+export function trendBlock(points, marks = []) {
+  const n = points.length;
+  const x = (i) => (n === 1 ? (X0 + X1) / 2 : X0 + ((X1 - X0) * i) / (n - 1));
+  const y = (v) => Y0 - ((Y0 - Y1) * v) / 10;
+  const aria = `종합 점수 추이. ${points.map((p) => `${p.label} ${p.kind} ${p.score}`).join(', ')}`;
+  const g = svg('svg', { class: 'chart', viewBox: `0 0 ${TW} ${TH}`, role: 'img', 'aria-label': aria });
+  for (const v of [0, 5, 10]) {
+    g.append(svg('line', { class: 'ch-grid', x1: X0, y1: y(v), x2: X1, y2: y(v) }));
+    g.append(svg('text', { class: 'ch-label', x: X0 - 6, y: y(v) + 4, 'text-anchor': 'end' }, String(v)));
+  }
+  for (const m of marks) {
+    const mx = m.before <= 0 ? x(0) : m.before >= n ? X1 : (x(m.before - 1) + x(m.before)) / 2;
+    g.append(svg('line', { class: 'ch-mark', x1: mx, y1: Y1 - 4, x2: mx, y2: Y0 }));
+    g.append(svg('text', { class: 'ch-label', x: mx, y: Y1 - 6, 'text-anchor': 'middle' }, m.name));
+  }
+  g.append(svg('polyline', { class: 'ch-line', points: points.map((p, i) => `${x(i).toFixed(1)},${y(p.score).toFixed(1)}`).join(' ') }));
+  points.forEach((p, i) => {
+    g.append(svg('circle', { class: 'ch-dot', cx: x(i).toFixed(1), cy: y(p.score).toFixed(1), r: 4 }));
+    if (n <= 8 || i === 0 || i === n - 1) g.append(svg('text', { class: 'ch-label', x: x(i).toFixed(1), y: Y0 + 22, 'text-anchor': 'middle' }, p.label));
+  });
+  return h('figure', { class: 'chart-block' },
+    h('figcaption', {}, '종합 점수 추이'),
+    g,
+    h('details', { class: 'ch-details' }, h('summary', {}, '표로 보기'), h('table', { class: 'ch-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, '날짜'), h('th', {}, '종류'), h('th', {}, '종합'))),
+      h('tbody', {}, points.map((p) => h('tr', {}, h('th', { scope: 'row' }, p.label), h('td', {}, p.kind), h('td', {}, p.score)))))));
+}
