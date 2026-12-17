@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, graduationWorks, SCORABLE, CHECK_MISS, EVIDENCE, checkPrompt, parseCheck, redrawHint, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
+import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, graduationWorks, SCORABLE, TIP_LABELS, TIPS_ASK, CHECK_MISS, EVIDENCE, checkPrompt, parseCheck, redrawHint, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -60,7 +60,7 @@ test('system prompt carries the right reference sheet per step', () => {
 test('Procreate 안내: 기본은 시스템 프롬프트에, 세션이면 첫 턴 안내문(PREAMBLE)으로만', () => {
   const p = { goal: 'G' };
   assert.ok(buildSystemPrompt(p, 3).includes(PROCREATE_GUIDE));
-  assert.ok(!buildSystemPrompt(p, 3, { guide: false }).includes('Procreate'));
+  assert.ok(!buildSystemPrompt(p, 3, { guide: false }).includes('## 학습자의 도구')); // 안내 메모는 첫 턴에만 (원칙의 "Procreate 꿀팁" 요구는 늘 있다)
   assert.ok(PROCREATE_PREAMBLE.startsWith(PROCREATE_GUIDE));
   // 지어내기 방지 규칙과 코치 원칙(대신 그려 주지 않는다)은 안내가 붙어도 그대로
   assert.match(PROCREATE_GUIDE, /확실하지 않|지어내지/);
@@ -475,4 +475,20 @@ test('그림 검수: 여섯 줄을 다 읽어야 하고, 안 보이는 근거만
   for (const [, ask] of EVIDENCE) assert.ok(checkPrompt().includes(ask));
   assert.match(redrawHint([2, 5]), /distinct light, mid and shadow tones; a ground line/);
   assert.doesNotMatch(redrawHint([2]), /palette|texture/);
+});
+
+test('피드백 프롬프트는 그림 실력 팁과 Procreate 꿀팁을 둘 다 요구하고, 점수·다음에 고칠 것 줄 계약은 그대로다', () => {
+  const [skill, app] = TIP_LABELS;
+  const asks = { copyFeedback: PROMPTS.copyFeedback({ level: '숙련' }), varyScore: PROMPTS.varyScore({ subject: '고양이', level: '숙련' }),
+    drillCheck: PROMPTS.drillCheck({ assignment: '과제', count: 2 }), ownCheck: PROMPTS.ownCheck({ count: 3 }) };
+  for (const [kind, text] of Object.entries(asks)) {
+    assert.ok(text.includes(skill) && text.includes(app), `${kind}에 팁 둘이 없다`);
+    assert.ok(text.includes(TIPS_ASK.split('\n')[1].slice(0, 20)), `${kind}에 Procreate 꿀팁 요구가 없다`);
+  }
+  assert.match(asks.copyFeedback, /마지막 줄은 반드시 "다음에 고칠 것:/);
+  assert.match(asks.copyFeedback.split('끝에 두 줄')[0], new RegExp(app)); // 팁은 점수 줄들보다 앞
+  assert.match(asks.varyScore.split('마지막 줄에는 반드시')[0], new RegExp(app));
+  for (const h of ['흔들리는 항목', '잘 지킨 항목', '다음에 의식할 규칙']) assert.ok(asks.ownCheck.includes(`## ${h}`)); // e2e가 보는 세 제목
+  assert.ok(buildSystemPrompt({ goal: '', styleSheet: '', level: null }, 3).includes(app)); // 원칙에도 있다
+  assert.ok(PROCREATE_GUIDE.includes('Procreate 꿀팁'));
 });

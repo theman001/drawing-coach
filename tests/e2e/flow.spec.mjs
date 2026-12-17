@@ -107,7 +107,8 @@ test('프로젝트 생성 → 1~6단계 → 기록 표시 → 목록 진행률',
   await page.getByRole('button', { name: /일관성 체크 받기/ }).click();
   await expect(page.locator('.record')).toHaveCount(1);
   await expect(page.locator('.record h4')).toHaveText(  // ## → h4 (page owns h1/h2)
-    ['흔들리는 항목', '잘 지킨 항목', '다음에 의식할 규칙']);
+    ['흔들리는 항목', '잘 지킨 항목', '다음에 의식할 규칙', '그림 실력 팁', 'Procreate 꿀팁']);
+  await expect(page.locator('.record .rule-box.blue')).toHaveCount(2); // 팁 둘도 색 상자(제목을 못 알아보면 전체가 평범한 마크다운이 된다)
   const sys6 = systemOf(calls.at(-1).body);
   expect(sys6).toContain('내 스타일 시트 v1');
   expect(sys6).toContain('얼굴 폭의 1/4');

@@ -582,7 +582,7 @@ export async function projectView([id, stepStr], ctx) {
   }
 
   // 제목이 "## …"로 나뉜 답장(적용 규칙, 일관성 체크)은 색 상자로. 인식 못 하면 그냥 마크다운이다.
-  const TONES = [[/핵심|중요/, 'blue'], [/실수|흔들/, 'warn'], [/잘 지킨/, 'ok'], [/의식/, 'marker']];
+  const TONES = [[/핵심|중요/, 'blue'], [/실수|흔들/, 'warn'], [/잘 지킨/, 'ok'], [/의식/, 'marker'], [/팁/, 'blue']];
   function body(r) {
     if (r.kind !== 'varyRules' && r.kind !== 'ownCheck') return md(r.kind === 'copyFeedback' ? r.text.replace(/^.*다음에 고칠 것\s*[:：].*$/m, '').replace(/^\W*점수\s*[:：].*$/m, '') : r.text); // 점수와 "다음에 고칠 것"은 큰 숫자·띠로 따로 보여 준다
     const [intro, ...parts] = r.text.split(/^#{2,4}[ \t]+/m);

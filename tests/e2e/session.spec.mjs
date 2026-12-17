@@ -46,16 +46,16 @@ test('OpenAI: /responses로 프로젝트마다 대화 하나. 첫 턴 안내문,
   expect(first.url).toBe('https://api.openai.com/v1/responses');
   expect(first.body.previous_response_id).toBeUndefined();
   expect(first.body.store).toBe(true);
-  expect(promptOf(first.body)).toContain('Procreate');
-  expect(systemOf(first.body)).not.toContain('Procreate');
+  expect(promptOf(first.body)).toContain('학습자의 도구');
+  expect(systemOf(first.body)).not.toContain('학습자의 도구');
   await expect(page.locator('.session-note')).toContainText('대화 이어가는 중');
   await ask(page, '자전거');
   expect(calls.at(-1).body.previous_response_id).toBe('resp_1');
-  expect(promptOf(calls.at(-1).body)).not.toContain('Procreate');
+  expect(promptOf(calls.at(-1).body)).not.toContain('학습자의 도구');
   await page.getByRole('button', { name: '새 대화로 시작' }).click();
   await ask(page, '할머니');
   expect(calls.at(-1).body.previous_response_id).toBeUndefined();
-  expect(promptOf(calls.at(-1).body)).toContain('Procreate');
+  expect(promptOf(calls.at(-1).body)).toContain('학습자의 도구');
 });
 
 test('OpenAI: 이어 가던 응답 id를 서버가 모르면(400 previous_response_not_found) 새 대화로 다시 보낸다', async ({ page }) => {
@@ -86,14 +86,14 @@ test('xAI: /responses로 프로젝트마다 대화 하나. 시스템 프롬프�
   expect(first.body.instructions).toBeUndefined();
   expect(first.body.previous_response_id).toBeUndefined();
   expect(systemOf(first.body)).toContain('코치');
-  expect(systemOf(first.body)).not.toContain('Procreate');
-  expect(promptOf(first.body)).toContain('Procreate');
+  expect(systemOf(first.body)).not.toContain('학습자의 도구');
+  expect(promptOf(first.body)).toContain('학습자의 도구');
   await ask(page, '자전거');
   const second = calls.at(-1);
   expect(second.body.previous_response_id).toBe('resp_1');
   expect(second.body.instructions).toBeUndefined();
   expect(systemOf(second.body)).toContain('코치');
-  expect(promptOf(second.body)).not.toContain('Procreate');
+  expect(promptOf(second.body)).not.toContain('학습자의 도구');
   await expect(page.locator('.session-note')).toContainText('대화 이어가는 중');
 });
 
@@ -123,15 +123,15 @@ test('Gemini: 첫 턴에 안내문, 다음 턴엔 previous_interaction_id만; �
   expect(first.headers['api-revision']).toBeUndefined();
   expect(first.body.previous_interaction_id).toBeUndefined();
   expect(first.body.store).toBe(true);
-  expect(promptOf(first.body)).toContain('Procreate'); // 안내문은 사용자 입력 맨 앞에
+  expect(promptOf(first.body)).toContain('학습자의 도구'); // 안내문은 사용자 입력 맨 앞에
   expect(promptOf(first.body)).toContain('고양이');
-  expect(systemOf(first.body)).not.toContain('Procreate'); // 시스템 프롬프트엔 없다
+  expect(systemOf(first.body)).not.toContain('학습자의 도구'); // 시스템 프롬프트엔 없다
   await expect(page.locator('.session-note')).toContainText('대화 이어가는 중');
 
   await ask(page, '자전거');
   const second = calls.at(-1);
   expect(second.body.previous_interaction_id).toBe('v1_1'); // 첫 응답의 id
-  expect(promptOf(second.body)).not.toContain('Procreate');
+  expect(promptOf(second.body)).not.toContain('학습자의 도구');
   expect(promptOf(second.body)).toContain('자전거');
   expect(systemOf(second.body)).toContain('코치'); // system_instruction은 턴마다 다시 보낸다
   await expect(rulesCards(page)).toHaveCount(2);
@@ -141,7 +141,7 @@ test('Gemini: 첫 턴에 안내문, 다음 턴엔 previous_interaction_id만; �
   await ask(page, '할머니');
   const third = calls.at(-1);
   expect(third.body.previous_interaction_id).toBeUndefined();
-  expect(promptOf(third.body)).toContain('Procreate');
+  expect(promptOf(third.body)).toContain('학습자의 도구');
 });
 
 test('이어 가던 대화가 서버에서 사라지면(404) 새 대화로 다시 보내고 알려 준다. 답장은 저장된다', async ({ page }) => {
@@ -157,7 +157,7 @@ test('이어 가던 대화가 서버에서 사라지면(404) 새 대화로 다�
   const last3 = calls.slice(-2);
   expect(last3[0].body.previous_interaction_id).toBeDefined(); // 먼저 이어 보내 보고
   expect(last3[1].body.previous_interaction_id).toBeUndefined(); // 안 되니 새로
-  expect(promptOf(last3[1].body)).toContain('Procreate');
+  expect(promptOf(last3[1].body)).toContain('학습자의 도구');
   await expect(page.locator('.toast', { hasText: '새 대화로 시작했어요' })).toBeVisible();
   await expect(rulesCards(page)).toHaveCount(2);
 });
@@ -224,7 +224,7 @@ test('OpenAI: 보관 30일이 지난 대화는 미리 새로 시작하고 로컬
   expect(calls.length - before).toBe(1); // 실패할 요청을 먼저 보내지 않는다
   const body = calls.at(-1).body;
   expect(body.previous_response_id).toBeUndefined();
-  expect(promptOf(body)).toContain('Procreate');
+  expect(promptOf(body)).toContain('학습자의 도구');
   expect(promptOf(body)).toContain('이전 대화를 잃어서');
   expect(promptOf(body)).toContain('고양이'); // 이전 요청이 요약에 들어 있다
   await expect(page.locator('.toast', { hasText: '최근 기록을 새 대화에 같이 보냈어요' })).toBeVisible();
