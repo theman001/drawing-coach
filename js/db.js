@@ -58,6 +58,8 @@ export const deleteProject = (id) =>
   });
 
 export const clearAll = () => tx(STORES, 'readwrite', (...stores) => stores.forEach((s) => s.clear()));
+/** 일부 저장소만 비운다 (API 초기화·프로젝트 초기화). */
+export const clearStores = (names) => tx(names, 'readwrite', (...stores) => stores.forEach((s) => s.clear()));
 
 /** Replace everything with `data` ({ store: rows[] }) atomically. */
 export const replaceAll = (data) =>

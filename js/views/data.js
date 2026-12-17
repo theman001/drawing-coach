@@ -1,5 +1,5 @@
 import { buildBackup, parseBackup } from '../backup.js';
-import { clearAll, getAll, getMeta, replaceAll, setMeta } from '../db.js';
+import { clearAll, clearStores, del, getAll, getMeta, replaceAll, setMeta } from '../db.js';
 import { icon } from '../icons.js';
 import { fmtBytes, h, section, toast } from '../ui.js';
 
@@ -77,14 +77,30 @@ export async function dataView(_, ctx) {
   });
 
   // ---------- reset ----------
-  const resetBtn = h('button', { type: 'button', class: 'btn danger-outline', id: 'reset-all' }, '전체 초기화');
-  resetBtn.addEventListener('click', async () => {
-    if (!confirm('정말 모든 프로젝트, 이미지, AI 기록, 연결을 지울까요? 되돌릴 수 없어요.')) return;
-    if (prompt('마지막 확인이에요. 지우려면 "초기화"라고 입력해 주세요.')?.trim() !== '초기화') return toast('초기화를 취소했어요. 안전해요.');
-    await clearAll();
-    toast('전부 지웠어요. 새로 시작해요.', 'success');
-    location.hash = '#/settings';
-  });
+  // 세 가지: 전체 / API(연결만) / 프로젝트(프로젝트·이미지·기록만). 모두 확인창 + "초기화" 입력, 두 번 확인한다.
+  const resetBtn = (id, label, { empty, ask, run, done, goto }) => {
+    const btn = h('button', { type: 'button', class: 'btn danger-outline', id }, label);
+    btn.addEventListener('click', async () => {
+      if (empty) return toast('지울 게 아직 없어요.');
+      if (!confirm(`${ask} 되돌릴 수 없어요.`)) return;
+      if (prompt('마지막 확인이에요. 지우려면 "초기화"라고 입력해 주세요.')?.trim() !== '초기화') return toast('초기화를 취소했어요. 안전해요.');
+      await run();
+      toast(done, 'success');
+      location.hash = goto;
+    });
+    return btn;
+  };
+  const resetAll = resetBtn('reset-all', '전체 초기화', {
+    ask: '정말 모든 프로젝트, 이미지, AI 기록, 연결을 지울까요?', run: clearAll, done: '전부 지웠어요. 새로 시작해요.', goto: '#/settings' });
+  const resetApi = resetBtn('reset-api', 'API 초기화', {
+    empty: conns.length === 0,
+    ask: `등록된 AI 코치 연결 ${conns.length}개를 API 키와 함께 지울까요? 프로젝트와 기록은 남아요.`,
+    run: async () => { await clearStores(['connections']); await del('meta', 'defaultConnectionId'); },
+    done: 'AI 코치 연결을 모두 지웠어요. 설정에서 다시 연결해 주세요.', goto: '#/settings' });
+  const resetProjects = resetBtn('reset-projects', '프로젝트 초기화', {
+    empty: projects.length === 0 && images.length === 0 && records.length === 0,
+    ask: `프로젝트 ${projects.length}개와 이미지 ${images.length}장, AI 기록 ${records.length}개를 지울까요? AI 코치 연결은 남아요.`,
+    run: () => clearStores(['projects', 'images', 'records']), done: '프로젝트를 모두 지웠어요.', goto: '#/projects' });
 
   // 백업 경고: 프로젝트가 있는데 백업이 없거나 7일이 넘었을 때만 (새 데이터 없이 meta.lastBackupAt 하나만 쓴다)
   const last = await getMeta('lastBackupAt');
@@ -116,7 +132,10 @@ export async function dataView(_, ctx) {
         !installed && h('p', { class: 'hint', id: 'install-tip' },
           'iPad Safari에서 공유 버튼 → "홈 화면에 추가"를 해 두면 앱처럼 열리고, 데이터도 더 잘 지켜져요. 인터넷이 끊겨도 앱 화면은 열려요. 단, 홈 화면 앱은 Safari와 저장 공간이 따로라서 지금 데이터는 백업 → 앱에서 불러오기로 옮겨 주세요.')),
       h('section', { class: 'card danger' },
-        h('h2', {}, '전체 초기화'),
-        h('p', { class: 'muted' }, '모든 프로젝트, 이미지, AI 기록, 연결을 지워요. 두 번 확인한 뒤에만 실행되고, 되돌릴 수 없어요.'),
-        h('div', { class: 'row' }, resetBtn))));
+        h('h2', {}, '초기화'),
+        h('p', { class: 'muted' }, '지우기 전에 백업을 해 두면 좋아요. 모두 두 번 확인한 뒤에만 실행되고, 되돌릴 수 없어요.'),
+        h('ul', { class: 'reset-list' },
+          h('li', {}, h('div', {}, h('strong', {}, '프로젝트 초기화'), h('p', { class: 'muted small' }, '프로젝트, 이미지, AI 기록을 모두 지워요. 연결(API 키)은 남아요.')), resetProjects),
+          h('li', {}, h('div', {}, h('strong', {}, 'API 초기화'), h('p', { class: 'muted small' }, '등록된 AI 코치 연결을 키와 함께 모두 지워요. 프로젝트와 기록은 남아요.')), resetApi),
+          h('li', {}, h('div', {}, h('strong', {}, '전체 초기화'), h('p', { class: 'muted small' }, '프로젝트, 이미지, AI 기록, 연결을 모두 지워요.')), resetAll)))));
 }
