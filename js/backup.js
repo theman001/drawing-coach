@@ -2,6 +2,7 @@
 // parseBackup is a trust boundary: it whitelists fields and accepts only data:image/ URLs.
 import { getAll } from './db.js';
 import { providerOf } from './llm.js';
+import { AXIS_KEYS, LEVEL_NAMES } from './steps.js';
 
 const blobToDataUrl = (blob) =>
   new Promise((resolve, reject) => {
@@ -81,6 +82,8 @@ export function parseBackup(text) {
     styleSheet: str(p.styleSheet),
     mySheet: str(p.mySheet),
     fillRefs: p.fillRefs === true,
+    level: LEVEL_NAMES.includes(p.level?.start) && LEVEL_NAMES.includes(p.level?.current)
+      ? { start: p.level.start, current: p.level.current, diagnosed: p.level.diagnosed === true } : undefined,
     done: Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n, p.done?.[n] === true])),
     createdAt: time(p.createdAt),
     updatedAt: time(p.updatedAt),
@@ -100,6 +103,12 @@ export function parseBackup(text) {
     const meta = {};
     for (const k of ['subject', 'focus', 'originalId', 'assignmentId']) if (typeof r?.meta?.[k] === 'string') meta[k] = r.meta[k].slice(0, 200);
     if (Number.isFinite(r?.meta?.score)) meta.score = Math.min(10, Math.max(0, r.meta.score));
+    if (r?.meta?.diag === true) meta.diag = true;
+    if (r?.meta?.axes && typeof r.meta.axes === 'object') { // 진단의 열 항목 점수: 아는 키만, 0~10 숫자만
+      const axes = {};
+      for (const k of AXIS_KEYS) if (Number.isFinite(r.meta.axes[k])) axes[k] = Math.min(10, Math.max(0, r.meta.axes[k]));
+      if (Object.keys(axes).length) meta.axes = axes;
+    }
     return {
       id: id(r?.id, '기록'), projectId: owned(r.projectId), step: step(r.step), kind: str(r.kind, 20), text: str(r.text), prompt: str(r.prompt),
       imageIds: Array.isArray(r.imageIds) ? r.imageIds.filter((x) => typeof x === 'string' && ID.test(x)) : [],

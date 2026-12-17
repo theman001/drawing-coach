@@ -88,7 +88,7 @@ export async function projectsView(_, ctx) {
           STEPS.map((s) => h('span', { class: p.done?.[s.n] ? 'on' : s.n === open?.n ? 'cur' : '' }))),
         h('p', { class: 'progress-text' + (n === 6 ? ' done' : '') }, `${n} / 6 완료`),
         h('p', { class: 'now' }, open ? `${open.n}단계 ${open.title}` : '모든 단계 완료'),
-        h('p', { class: 'small muted' }, `${fmtShort(p.updatedAt)} 수정`),
+        h('p', { class: 'small muted' }, `${fmtShort(p.updatedAt)} 수정${p.level ? ` · 수준 ${p.level.current}` : ''}`),
         menu));
   };
 

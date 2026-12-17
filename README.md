@@ -129,7 +129,8 @@ e2e 테스트가 검증하는 것:
 index.html          앱 셸 (CSP)
 css/style.css       스타일 (라이트/다크)
 js/app.js           해시 라우터
-js/steps.js         ★ 6단계 정의와 프롬프트 (여기만 고치면 단계 문구가 바뀌어요)
+js/steps.js         ★ 6단계 정의, 수준·진단 항목, 프롬프트 (여기만 고치면 단계 문구가 바뀌어요)
+js/chart.js         실력 그래프 (인라인 SVG 레이더 차트)
 js/llm.js           AI 플랫폼 어댑터 callLLM()
 js/markdown.js      안전한 마크다운 렌더러
 js/db.js            IndexedDB

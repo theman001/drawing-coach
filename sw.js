@@ -1,13 +1,13 @@
 // Service worker: opens the app shell offline. Never touches IndexedDB (user data).
 // Same-origin GET → network first (online = always the latest files), cache only when the network fails.
 // Adding or renaming an app shell file? Update SHELL *and* bump VERSION (a byte change is what triggers an update).
-const VERSION = 'v7';
+const VERSION = 'v8';
 const CACHE = `drawing-coach-${VERSION}`;
 const SHELL = [
   './', // not index.html: some hosts redirect it to ./, and a redirected response can't answer a navigation
   'css/style.css', 'css/tokens.css', 'fonts/fonts.css',
-  'js/app.js', 'js/backup.js', 'js/db.js', 'js/icons.js', 'js/images.js', 'js/llm.js', 'js/markdown.js', 'js/steps.js', 'js/theme-init.js', 'js/ui.js',
-  'js/views/data.js', 'js/views/home.js', 'js/views/project.js', 'js/views/projects.js', 'js/views/report.js', 'js/views/settings.js',
+  'js/app.js', 'js/backup.js', 'js/chart.js', 'js/db.js', 'js/icons.js', 'js/images.js', 'js/llm.js', 'js/markdown.js', 'js/steps.js', 'js/theme-init.js', 'js/ui.js',
+  'js/views/data.js', 'js/views/home.js', 'js/views/level.js', 'js/views/project.js', 'js/views/projects.js', 'js/views/report.js', 'js/views/settings.js',
   'icon.svg', 'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'icons/icon-maskable-512.png',
 ];

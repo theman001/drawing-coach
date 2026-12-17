@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { buildHistory, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
+import { AXES, AXIS_KEYS, buildHistory, judgeLevel, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -254,4 +254,63 @@ test('tokens.css: 시스템 다크 블록과 직접 고른 다크 블록의 값�
   const picked = vars(/:root\[data-theme="dark"\] \{([^}]*)\}/);
   assert.ok(media.length > 30);
   assert.deepEqual(picked, media);
+});
+
+const TEN = (v) => Object.fromEntries(AXIS_KEYS.map((k) => [k, v]));
+
+test('수준: 이름 4개는 승인된 값, 축은 두 그룹 열 항목', () => {
+  assert.deepEqual(LEVEL_NAMES, ['기초', '숙련', '응용', '완성']);
+  assert.equal(AXIS_KEYS.length, 10);
+  assert.deepEqual(Object.keys(AXES), ['repro', 'basic']);
+});
+
+test('parseAxes: 항목 줄을 읽고(굵게·목록 기호 허용), 같은 항목이 여러 번이면 마지막 줄, 모르는 건 건너뛴다', () => {
+  const text = '- 선/형태: 3/10 (예시)\n- **선/형태**: 7/10 — 깔끔\n비율 : 6 / 10\n비율 감각: 5/10\n명암: 11/10\n명암·색 이해: 4/10\n색상: 9/10';
+  const a = parseAxes(text);
+  assert.equal(a.line, 7);
+  assert.equal(a.ratio, 6); // "비율 감각"이 "비율"로 읽히지 않는다
+  assert.equal(a.sense, 5);
+  assert.equal(a.shade, 10); // 0~10으로 자른다
+  assert.equal(a.tone, 4); // "명암·색 이해"가 "명암"이나 "색"으로 읽히지 않는다
+  assert.ok(!('color' in a)); // "색상"은 항목 이름이 아니다
+  assert.deepEqual(parseAxes('점수 없음'), {});
+});
+
+test('parseAxes: 공백·줄바꿈을 잔뜩 채운 20만 자 응답도 바로 끝난다 (ReDoS 방지)', () => {
+  const bad = [' '.repeat(200_000), `${' '.repeat(20_000)}선/형태 x`, `${'\n'.repeat(20_000)}선/형태 x`, `${'*'.repeat(100_000)}선/형태`, `선/형태${' *'.repeat(50_000)}`, '- '.repeat(100_000) + '선/형태: 5/10'];
+  const t = performance.now();
+  for (const b of bad) parseAxes(b);
+  assert.ok(performance.now() - t < 500, `${Math.round(performance.now() - t)}ms`);
+  assert.equal(parseAxes(`선/형태: 3/10${'\n'.repeat(5000)}선/형태: 7/10`).line, 7); // 진단 답의 열 줄은 맨 끝에 있으니 끝에서 2000줄만 읽는다
+});
+
+test('judgeLevel: 열 항목이 다 있어야 하고, 60:40 가중 평균으로 구간을 나눈다', () => {
+  assert.equal(judgeLevel({}), null);
+  assert.equal(judgeLevel({ ...TEN(5), line: undefined }), null);
+  assert.equal(judgeLevel(TEN(2)).level, '기초');
+  assert.equal(judgeLevel(TEN(4)).level, '숙련');
+  assert.equal(judgeLevel(TEN(6)).level, '응용');
+  assert.equal(judgeLevel(TEN(8)).level, '완성');
+  const mix = judgeLevel({ ...TEN(8), steady: 2, observe: 2, sense: 2, tone: 2 }); // 재현도 8, 기본기 2: 종합 5.6이지만 두 축이 2수준 넘게 벌어졌다
+  assert.deepEqual([mix.repro, mix.basic, mix.overall], [8, 2, 5.6]);
+  assert.equal(mix.level, '숙련'); // 약한 쪽(기초) 한 칸 위까지만
+});
+
+test('백업: 수준과 진단 점수는 화이트리스트로만 살아남는다', () => {
+  const mk = (project, meta) => parseBackup(JSON.stringify({
+    app: 'drawing-coach', version: 1, connections: [], images: [],
+    projects: [{ id: 'p1', name: 'P', ...project }],
+    records: [{ id: 'r1', projectId: 'p1', step: 2, kind: 'diagnosis', text: 't', meta }],
+  }));
+  const ok = mk({ level: { start: '기초', current: '숙련', diagnosed: true, evil: 1 } }, { diag: true, score: 5.4, axes: { line: 7, ratio: 99, nope: 5, shade: 'x' } });
+  assert.deepEqual(ok.projects[0].level, { start: '기초', current: '숙련', diagnosed: true });
+  assert.deepEqual(ok.records[0].meta, { score: 5.4, diag: true, axes: { line: 7, ratio: 10 } });
+  assert.equal(mk({ level: { start: '입문', current: '숙련' } }, {}).projects[0].level, undefined); // 모르는 수준 이름은 버린다
+  assert.equal(mk({}, { axes: 'x' }).records[0].meta.axes, undefined);
+  // 악성 백업: __proto__ 키, 배열, 문자열·null 점수는 버리고 전역 객체를 오염시키지 않는다
+  const evil = mk({ level: { start: '기초', current: '__proto__' } }, JSON.parse('{"axes":{"__proto__":{"polluted":1},"line":"9","ratio":null,"shade":-5},"score":"9"}'));
+  assert.equal(evil.projects[0].level, undefined);
+  assert.deepEqual(evil.records[0].meta, { axes: { shade: 0 } });
+  assert.equal({}.polluted, undefined);
+  assert.equal(mk({}, { axes: [1, 2, 3] }).records[0].meta.axes, undefined);
 });

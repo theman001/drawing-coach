@@ -26,11 +26,12 @@ js/theme-init.js      화면 모드(light/dark) 저장값을 첫 그림 전에 h
 js/ui.js              h() DOM 헬퍼, toast, filePicker(드래그 앤 드롭), uid
 js/db.js              IndexedDB: connections / projects / images / records / meta
 js/llm.js             PROVIDERS(OpenAI·Gemini·xAI, 플랫폼마다 추론/이미지 생성 모델 목록) + callLLM(cfg, {system, text, images}, {onDelta, session}) + generateImage(cfg, {prompt}) + 오류 번역. Gemini(Interactions)·OpenAI·xAI(Responses) 연결은 코치 호출을 프로젝트마다 서버 대화 하나에 이어 간다(canSession, docs/spec.md 0.6.2)
-js/steps.js           ★ 6단계 정의, 코치 원칙, 시스템/사용자 프롬프트, 점수 파서 (한 파일에 모음)
+js/steps.js           ★ 6단계 정의, 코치 원칙, 시스템/사용자 프롬프트, 점수 파서, 수준(LEVELS)·진단 축(AXES) (한 파일에 모음)
+js/chart.js           실력 그래프: 인라인 SVG 레이더 차트 (라이브러리 없음, 색은 .ch-* 클래스의 토큰)
 js/markdown.js        AI 응답용 안전 마크다운 렌더러 (innerHTML은 여기서만)
 js/images.js          JPEG 변환(긴 변 1568px, 품질 0.9, 흰 배경), object URL 캐시, 라이트박스
 js/backup.js          JSON 백업 생성/검증
-js/views/*.js         settings, projects, project(6단계 화면), data, report(6단계 완료 후 성장 기록 화면 + HTML 한 파일 다운로드)
+js/views/*.js         settings, projects, project(6단계 화면), level("내 실력" 카드), data, report(6단계 완료 후 성장 기록 화면 + HTML 한 파일 다운로드)
 docs/redesign/       리뉴얼 디자인 시스템 기준 문서·목업·스크린샷 (목업은 참고용: 인라인 스타일·외부 폰트라 그대로 복사 금지)
 scripts/serve.mjs     개발·테스트용 정적 서버 (node만 있으면 됨)
 scripts/make-icons.mjs 개발용: Playwright Chromium canvas로 아이콘 PNG를 그린다 (도형만, 이모지 금지)
