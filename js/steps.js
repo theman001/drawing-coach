@@ -394,6 +394,26 @@ export function examState(project, records) {
   return { to, line, course, eligible: course.n >= COURSE_RUNS && course.avg >= line, pending };
 }
 
+/**
+ * 졸업 작품 = 합격한 졸업 시험 기록. 시작 수준부터 현재 수준까지, 수준마다 하나 → [{ level, record, verdict }] 낮은 수준 순.
+ * 현재 수준의 합격작은 승급 전이라도 확정이다(그래서 "현재 직전"까지만이 아니라 합격한 것까지). 한 수준에 합격작이 여럿이면
+ * 승급에 쓴 시험(history.examId), 없으면 가장 최근 합격작. 합격은 axes에서 다시 계산한다.
+ */
+export function graduationWorks(project, records) {
+  const lv = project.level;
+  if (!lv) return [];
+  const [a, b] = [LEVEL_NAMES.indexOf(lv.start), LEVEL_NAMES.indexOf(lv.current)];
+  if (a < 0 || b < 0) return [];
+  const used = new Set((lv.history ?? []).map((x) => x.examId));
+  const works = [];
+  for (const level of LEVEL_NAMES.slice(a, b + 1)) {
+    const passed = records.filter((r) => r.kind === 'exam' && r.meta?.from === level && examVerdict(r.meta.axes, level)?.pass)
+      .sort((x, y) => (used.has(y.id) - used.has(x.id)) || (y.createdAt - x.createdAt));
+    if (passed[0]) works.push({ level, record: passed[0], verdict: examVerdict(passed[0].meta.axes, level) });
+  }
+  return works;
+}
+
 export const FEEDBACK_KINDS = ['copyFeedback', 'drillCheck', 'varyScore', 'ownCheck'];
 
 export const KIND_LABEL = {

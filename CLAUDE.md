@@ -31,7 +31,7 @@ js/chart.js           실력 그래프: 인라인 SVG 레이더 차트 (라이�
 js/markdown.js        AI 응답용 안전 마크다운 렌더러 (innerHTML은 여기서만)
 js/images.js          JPEG 변환(긴 변 1568px, 품질 0.9, 흰 배경), object URL 캐시, 라이트박스
 js/backup.js          JSON 백업 생성/검증
-js/views/*.js         settings, projects, project(6단계 화면), level("내 실력" 카드), data, report(6단계 완료 후 성장 기록 화면 + HTML 한 파일 다운로드)
+js/views/*.js         settings, projects, project(6단계 화면), level("내 실력" 카드), data, report(성장 기록 화면 + 졸업 작품집 화면, 둘 다 HTML 한 파일 다운로드)
 docs/redesign/       리뉴얼 디자인 시스템 기준 문서·목업·스크린샷 (목업은 참고용: 인라인 스타일·외부 폰트라 그대로 복사 금지)
 scripts/serve.mjs     개발·테스트용 정적 서버 (node만 있으면 됨)
 scripts/make-icons.mjs 개발용: Playwright Chromium canvas로 아이콘 PNG를 그린다 (도형만, 이모지 금지)

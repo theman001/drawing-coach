@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
+import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, graduationWorks, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -430,4 +430,21 @@ test('백업: 수준과 진단 점수는 화이트리스트로만 살아남는�
   assert.deepEqual(evil.records[0].meta, { axes: { shade: 0 } });
   assert.equal({}.polluted, undefined);
   assert.equal(mk({}, { axes: [1, 2, 3] }).records[0].meta.axes, undefined);
+});
+
+test('graduationWorks: 시작 수준부터 현재 수준까지 합격한 시험만, 수준마다 하나 (승급에 쓴 시험 우선)', () => {
+  const axes = (v) => Object.fromEntries(AXIS_KEYS.map((k) => [k, v]));
+  const exam = (id, from, v, at) => ({ id, kind: 'exam', createdAt: at, meta: { from, axes: axes(v) } });
+  const recs = [exam('a', '기초', 7, 1), exam('a2', '기초', 8, 2), exam('b', '숙련', 6, 3), exam('c', '숙련', 8, 4), exam('d', '응용', 9, 5)]; // d: 응용 시험에 합격했지만 아직 승급 전
+  const lv = (start, current, history = []) => ({ level: { start, current, history } });
+  const names = (p, list = recs) => graduationWorks(p, list).map((w) => `${w.level}:${w.record.id}`);
+
+  assert.deepEqual(names(lv('기초', '응용', [{ from: '기초', to: '숙련', examId: 'a' }])), ['기초:a', '숙련:c', '응용:d']); // 승급에 쓴 a, 불합격 b는 제외, 승급 전 합격작 d는 확정
+  assert.deepEqual(names(lv('기초', '응용', [{ from: '기초', to: '숙련', examId: 'a' }]), recs.slice(0, 4)), ['기초:a', '숙련:c']); // 응용 합격작이 없으면 직전까지
+  assert.deepEqual(names(lv('숙련', '응용')), ['숙련:c', '응용:d']); // 숙련 시작이면 기초 졸업작은 없다
+  assert.deepEqual(names(lv('기초', '기초')), ['기초:a2']); // 승급 전이라도 합격작은 확정 (이력 없으면 최근 합격작)
+  assert.deepEqual(names(lv('기초', '숙련')), ['기초:a2', '숙련:c']);
+  assert.deepEqual(graduationWorks({}, recs), []); // 수준을 모르면 없다
+  assert.deepEqual(graduationWorks(lv('가짜', '기초'), recs), []); // 알 수 없는 수준 이름
+  assert.deepEqual(graduationWorks({ level: { start: '응용', current: '완성' } }, [exam('e', '완성', 10, 6)]), []); // 완성에는 졸업이 없다
 });

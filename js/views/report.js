@@ -2,8 +2,9 @@ import { byProject, get } from '../db.js';
 import { icon } from '../icons.js';
 import { imageUrl, toJpeg } from '../images.js';
 import { escapeHtml, md } from '../markdown.js';
-import { KIND_LABEL, STEPS } from '../steps.js';
+import { AXES, graduationWorks, KIND_LABEL, LEVEL_NAMES, STEPS } from '../steps.js';
 import { fmtDate, h, section, toast } from '../ui.js';
+import { measured, radars, trendOf } from './level.js';
 import { nextFix } from './projects.js';
 
 // 성장 기록: 1단계 레퍼런스부터 6단계까지의 그림과 코치 피드백을 한 문서에 모은다. 화면과 다운로드(HTML 한 파일)가 같은 DOM을 쓴다.
@@ -13,6 +14,18 @@ const AREA = { ref: ['rp-ref', '레퍼런스'], ai: ['rp-ai', 'AI 생성'], mine
 const areaOf = (img) => (img.kind === 'ref' ? 'ref' : img.kind === 'gen' ? 'ai' : 'mine');
 const oldest = (a, b) => a.createdAt - b.createdAt;
 const stripLines = (text) => text.replace(/^.*다음에 고칠 것\s*[:：].*$/m, '').replace(/^\W*점수\s*[:：].*$/m, '');
+
+/** 수준 흐름: 시작 → 승급 이력 → 지금, 처음 vs 지금 레이더, 종합 점수 추이. 측정이 없으면 false. */
+function growth(project, records) {
+  const lv = project.level;
+  const all = measured(records);
+  if (!lv || !all.length) return false;
+  const steps = [['시작', lv.start], ...(lv.history ?? []).map((x) => [fmtDate(x.at), `${x.from} → ${x.to}`]), ['지금', lv.current]];
+  return [
+    h('ol', { class: 'rp-flow' }, steps.map(([when, what]) => h('li', {}, h('small', {}, when), h('b', {}, what)))),
+    all.length >= 2 ? radars(all[0], all.at(-1), ['지금', '처음']) : [radars(all[0], null), h('p', { class: 'rp-empty' }, '측정이 한 번뿐이라 비교는 다음 측정부터 보여줘요.')],
+    trendOf(lv, all)];
+}
 
 /** The report DOM. `img` is an <img data-img="id"> with the in-app object URL; the download swaps in data URLs. */
 export function buildReport(project, images, records) {
@@ -50,6 +63,7 @@ export function buildReport(project, images, records) {
   const copyScores = of('copyFeedback').filter((r) => Number.isFinite(r.meta?.score));
   const varyScores = of('varyScore').filter((r) => Number.isFinite(r.meta?.score));
   const times = [...recs, ...images].map((x) => x.createdAt);
+  const flow = growth(project, recs);
 
   return h('article', { class: 'report' },
     h('header', { class: 'rp-head' },
@@ -63,6 +77,7 @@ export function buildReport(project, images, records) {
     (first && first !== last) && h('section', { class: 'rp-step' }, h('h2', {}, '처음과 지금', h('small', {}, '첫 모작 vs 가장 최근 모작')),
       h('div', { class: 'rp-figs' }, fig(imgsOf(first)[1], `처음 · ${fmtDate(first.createdAt)}${Number.isFinite(first.meta?.score) ? ` · ${first.meta.score}/10` : ''}`),
         fig(imgsOf(last)[1], `지금 · ${fmtDate(last.createdAt)}${Number.isFinite(last.meta?.score) ? ` · ${last.meta.score}/10` : ''}`))),
+    flow && h('section', { class: 'rp-step' }, h('h2', {}, '수준 흐름', h('small', {}, '진단과 졸업 시험으로 잰 실력')), flow),
     (copyScores.length > 0 || varyScores.length > 0) && h('section', { class: 'rp-step' }, h('h2', {}, '점수 흐름', h('small', {}, '코치가 준 일치도 점수')),
       trend('모작', copyScores), trend('변주', varyScores)),
 
@@ -79,10 +94,45 @@ export function buildReport(project, images, records) {
       !project.mySheet?.trim() && !of('ownCheck').length && empty()));
 }
 
+/** 졸업 작품집 DOM: 맨 앞에 실력 상승 요약, 이어서 수준별 졸업 작품(AI 원본 + 내 그림 + 축별 점수 + 코치 피드백). */
+export function buildPortfolio(project, images, records) {
+  const byId = new Map(images.map((i) => [i.id, i]));
+  const works = graduationWorks(project, records);
+  const fig = (img, caption) => {
+    const [cls, label] = AREA[areaOf(img)];
+    return h('figure', { class: `rp-fig ${cls}` }, h('img', { src: imageUrl(img), alt: caption, 'data-img': img.id }), h('figcaption', {}, h('b', {}, label), ` · ${caption}`));
+  };
+  const work = ({ level, record: r, verdict: v }) => {
+    const imgs = (r.imageIds || []).map((x) => byId.get(x)).filter(Boolean);
+    const orig = imgs.find((i) => areaOf(i) === 'ai');
+    const mine = imgs.find((i) => areaOf(i) === 'mine');
+    const next = LEVEL_NAMES[LEVEL_NAMES.indexOf(level) + 1];
+    const fix = nextFix(r.text);
+    return h('section', { class: 'rp-step rp-work' },
+      h('h2', {}, `${level} 졸업 작품`, h('small', {}, `${next} 수준으로 올라가는 시험 · ${fmtDate(r.createdAt)}`)),
+      h('p', { class: 'rp-verdict' }, h('b', {}, '합격'), ` 종합 ${v.overall} (합격선 ${v.line}) · 그림체 재현도 ${v.repro} · 드로잉 기본기 ${v.basic}`),
+      h('div', { class: 'rp-figs' }, orig && fig(orig, 'AI가 만든 시험 원본'), mine && fig(mine, '내가 따라 그린 졸업 작품')),
+      h('div', { class: 'rp-axes' }, Object.values(AXES).map((g) => h('table', {},
+        h('caption', {}, g.label),
+        h('tbody', {}, Object.entries(g.items).map(([k, name]) => h('tr', {}, h('th', { scope: 'row' }, name), h('td', {}, r.meta.axes[k]))))))),
+      fix && h('p', { class: 'rp-fix' }, h('b', {}, '다음에 고칠 것 '), fix),
+      r.text && h('details', { class: 'rp-more' }, h('summary', {}, '코치 피드백 전체'), md(stripLines(r.text))));
+  };
+  const times = works.map((w) => w.record.createdAt);
+  const flow = growth(project, records);
+  return h('article', { class: 'report' },
+    h('header', { class: 'rp-head' },
+      h('h1', {}, project.name, h('small', {}, '졸업 작품집')),
+      works.length > 0 && h('p', {}, `${works.length > 1 ? `${works[0].level} → ${works.at(-1).level}` : works[0].level} 졸업작 ${works.length}점 · ${fmtDate(Math.min(...times))} ~ ${fmtDate(Math.max(...times))}`),
+      project.goal && h('p', {}, h('b', {}, '목표 '), project.goal)),
+    flow && h('section', { class: 'rp-step' }, h('h2', {}, '실력 상승 요약', h('small', {}, '처음 진단과 지금')), flow),
+    works.length ? works.map(work) : h('p', { class: 'rp-empty' }, '아직 졸업 작품이 없어요. 졸업 시험에 합격하면 여기에 모여요.'));
+}
+
 // ---------- 다운로드 ----------
 const dataUrl = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
 
-/** Rules the report needs, copied from the loaded stylesheets so the file looks like the app (tokens + .report/.rp-/.md rules). */
+/** Rules the report needs, copied from the loaded stylesheets so the file looks like the app (tokens + .report/.rp-/.md/.chart/.ch- rules). */
 function reportCss() {
   const out = [];
   for (const sheet of document.styleSheets) {
@@ -90,7 +140,7 @@ function reportCss() {
     try { rules = [...sheet.cssRules]; } catch { continue; }
     const tokens = /tokens\.css/.test(sheet.href || '');
     for (const r of rules) {
-      if (tokens || (r.selectorText && /\.(report|rp-|md)\b/.test(r.selectorText))) out.push(r.cssText);
+      if (tokens || (r.selectorText && /\.(report|rp-|md|chart|ch-)\b/.test(r.selectorText))) out.push(r.cssText);
     }
   }
   return out.join('\n').replace(/<\/style/gi, '');
@@ -113,8 +163,10 @@ async function inline(img, [side, quality]) {
 }
 
 /** One standalone HTML file: the report DOM with every image inlined as a data URL. */
-export async function reportHtml(project, images, records, level = 'balanced') {
-  const root = buildReport(project, images, records);
+const DOCS = { report: [buildReport, '그림 성장 기록', '성장기록'], portfolio: [buildPortfolio, '졸업 작품집', '졸업작품집'] };
+
+export async function reportHtml(project, images, records, level = 'balanced', kind = 'report') {
+  const root = DOCS[kind][0](project, images, records);
   const byId = new Map(images.map((i) => [i.id, i]));
   const done = new Map(); // 같은 그림이 여러 곳에 나와도 한 번만 줄인다
   for (const im of root.querySelectorAll('img[data-img]')) {
@@ -124,39 +176,47 @@ export async function reportHtml(project, images, records, level = 'balanced') {
   }
   const body = new XMLSerializer().serializeToString(root); // not outerHTML: the app keeps HTML-string APIs in markdown.js only
   return `<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
-    + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><meta name="referrer" content="no-referrer">`
-    + `<title>${escapeHtml(project.name)} · 그림 성장 기록</title><style>body{margin:0;padding:24px;background:var(--c-bg);color:var(--c-ink);font-family:var(--font-sans)}\n${reportCss()}</style></head>`
+    + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer">`
+    + `<title>${escapeHtml(project.name)} · ${DOCS[kind][1]}</title><style>body{margin:0;padding:24px;background:var(--c-bg);color:var(--c-ink);font-family:var(--font-sans)}\n${reportCss()}</style></head>`
     + `<body>${body}</body></html>`;
 }
 
 const safeName = (s) => s.replace(/[\\/:*?"<>|\s\p{C}\u202a-\u202e\u2066-\u2069]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'drawing-coach';
 
-export async function reportView([id]) {
+async function docView(id, kind) {
+  const [build, , suffix] = DOCS[kind];
   const project = await get('projects', id);
   if (!project) return section('프로젝트를 찾을 수 없어요', h('a', { href: '#/projects', class: 'btn' }, icon('arrow-left', { size: 18 }), '작업대로'));
   const [images, records] = await Promise.all([byProject('images', id), byProject('records', id)]);
+  const none = kind === 'portfolio' && graduationWorks(project, records).length === 0; // 졸업 작품이 없으면 출력 못 한다
   const status = h('span', { class: 'muted small', role: 'status' });
   const level = h('select', { id: 'report-size', 'aria-label': '다운로드할 그림 크기' }, Object.entries(LEVELS).map(([k, [, , name]]) => h('option', { value: k }, name)));
   level.value = 'balanced';
-  const btn = h('button', { type: 'button', class: 'btn primary', onclick: async () => {
+  const btn = h('button', { type: 'button', class: 'btn primary', disabled: none, onclick: async () => {
     btn.disabled = true;
     status.textContent = '그림을 문서에 담는 중…';
     try {
-      const file = new Blob([await reportHtml(project, images, records, level.value)], { type: 'text/html' });
+      const file = new Blob([await reportHtml(project, images, records, level.value, kind)], { type: 'text/html' });
       const url = URL.createObjectURL(file);
-      const a = h('a', { href: url, download: `${safeName(project.name)}-성장기록.html` });
+      const a = h('a', { href: url, download: `${safeName(project.name)}-${suffix}.html` });
       document.body.append(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       status.textContent = '';
-      toast(`성장 기록을 내려받았어요 (${(file.size / 1048576).toFixed(1)}MB). 인터넷 없이도 열려요.`, 'success');
+      toast(`${DOCS[kind][1]}을 내려받았어요 (${(file.size / 1048576).toFixed(1)}MB). 인터넷 없이도 열려요.`, 'success');
     } catch (e) {
       status.textContent = `내려받지 못했어요: ${e.message}`;
     } finally { btn.disabled = false; }
   } }, '다운로드 (HTML 한 파일)');
+  const noWorks = kind === 'report' && graduationWorks(project, records).length === 0;
   return h('div', { class: 'stack' },
-    h('div', { class: 'row report-bar' }, h('a', { href: `#/project/${id}/6`, class: 'back' }, icon('arrow-left', { size: 16 }), '6단계로'),
+    h('div', { class: 'row report-bar' },
+      kind === 'report' ? h('a', { href: `#/project/${id}/6`, class: 'back' }, icon('arrow-left', { size: 16 }), '6단계로') : h('a', { href: `#/project/${id}/report`, class: 'back' }, icon('arrow-left', { size: 16 }), '성장 기록으로'),
+      kind === 'report' && h('button', { type: 'button', class: 'btn', id: 'to-portfolio', disabled: noWorks, title: noWorks ? '졸업 시험에 합격하면 열려요' : null, onclick: () => { location.hash = `#/project/${id}/portfolio`; } }, '졸업 작품집'),
       h('label', { class: 'report-size' }, h('span', { class: 'muted small' }, '그림 크기'), level), btn, status),
-    buildReport(project, images, records));
+    build(project, images, records));
 }
+
+export const reportView = ([id]) => docView(id, 'report');
+export const portfolioView = ([id]) => docView(id, 'portfolio');

@@ -302,3 +302,66 @@ test('수준을 모르면 졸업 시험 대신 안내만 보인다', async ({ pa
   await page.goto(`/#/project/${id}/6`);
   await expect(page.locator('.card', { hasText: '먼저 2단계에서 수준을 진단하거나' })).toBeVisible();
 });
+
+test('졸업 작품집: 합격작이 없으면 버튼이 꺼지고, 합격하면(승급 전에도) 작품·점수·실력 상승 요약이 화면과 다운로드에 담긴다', async ({ page }) => {
+  await mockLLM(page);
+  const id = await ready(page);
+  await page.selectOption('#level-pick', '기초');
+  await page.getByRole('button', { name: '수준 바꾸기' }).click();
+  await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 기초');
+
+  // 합격작이 없다: 성장 기록의 버튼도, 작품집의 다운로드도 꺼져 있다
+  await page.goto(`/#/project/${id}/report`);
+  await expect(page.locator('#to-portfolio')).toBeDisabled();
+  await page.goto(`/#/project/${id}/portfolio`);
+  await expect(page.locator('.report')).toContainText('아직 졸업 작품이 없어요');
+  await expect(page.getByRole('button', { name: /다운로드/ })).toBeDisabled();
+
+  // 시험에 합격한다 (코스 점수 3장 + 옛 진단 → 시험 그림 → 기본 답장은 종합 6.7)
+  const T = Date.now();
+  const lo = Object.fromEntries(['line', 'ratio', 'shade', 'color', 'texture', 'comp', 'steady', 'observe', 'sense', 'tone'].map((k) => [k, 4]));
+  await seed(page, [
+    ...[6, 6, 6].map((score, i) => ({ id: `s${i}`, projectId: id, step: 3, kind: 'copyFeedback', meta: { score }, createdAt: T + i })),
+    { id: 'd0', projectId: id, step: 2, kind: 'diagnosis', meta: { axes: lo, score: 4 }, createdAt: T - 5000 },
+  ]);
+  await page.goto(`/#/project/${id}/6`);
+  await page.reload();
+  await page.getByRole('button', { name: '시험 그림 만들기' }).click();
+  await expect(page.locator('.record[data-kind=practiceImage] .badge', { hasText: '시험 그림' })).toBeVisible();
+  await page.locator('.card', { has: page.locator('h2', { hasText: '졸업 시험' }) }).locator('.dropzone input[type=file]').setInputFiles(await makeImages(page, 1));
+  await page.getByRole('button', { name: '졸업 시험 제출' }).click();
+  await expect(page.locator('.record[data-kind=exam] .badge', { hasText: '합격' })).toBeVisible();
+
+  // 아직 승급 전(현재 기초)인데도 기초 졸업작이 확정되어 있다
+  await page.goto(`/#/project/${id}/report`);
+  const flow = page.locator('.report .rp-step', { has: page.locator('h2', { hasText: '수준 흐름' }) });
+  await expect(flow.locator('.rp-flow li')).toHaveText(['시작기초', '지금기초']);
+  await expect(flow.locator('svg.chart')).toHaveCount(3); // 처음 vs 지금 레이더 2개 + 종합 추이
+  await expect(page.locator('#to-portfolio')).toBeEnabled();
+  await page.locator('#to-portfolio').click();
+  await expect(page).toHaveURL(new RegExp(`/${id}/portfolio$`));
+  const doc = page.locator('.report');
+  await expect(doc.locator('h1')).toContainText('졸업 작품집');
+  await expect(doc.locator('.rp-step h2').first()).toContainText('실력 상승 요약');
+  await expect(doc.locator('.rp-work')).toHaveCount(1);
+  await expect(doc.locator('.rp-work h2')).toContainText('기초 졸업 작품');
+  await expect(doc.locator('.rp-verdict')).toContainText('종합 6.7 (합격선 6)');
+  await expect(doc.locator('.rp-work .rp-fig.rp-ai')).toHaveCount(1);
+  await expect(doc.locator('.rp-work .rp-fig.rp-mine')).toHaveCount(1);
+  await expect(doc.locator('.rp-axes tbody tr')).toHaveCount(10);
+  await expect(page.getByRole('button', { name: /다운로드/ })).toBeEnabled();
+
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /다운로드/ }).click()]);
+  expect(download.suggestedFilename()).toBe('진단-프로젝트-졸업작품집.html');
+  const html = await (await import('node:fs/promises')).readFile(await download.path(), 'utf8');
+  expect(html).toContain('기초 졸업 작품');
+  expect(html).toContain('<svg'); // 차트도 파일에 들어간다
+  expect(html).toMatch(/\.ch-area\.now/); // 차트 스타일도 복사된다
+  expect(html).toMatch(/src="data:image\//);
+  expect(html).toMatch(/Content-Security-Policy[^>]*default-src 'none'[^>]*base-uri 'none'/);
+  const bad = await page.evaluate((src) => {
+    const d = new DOMParser().parseFromString(src, 'text/html');
+    return [...d.querySelectorAll('*')].flatMap((e) => [...e.attributes].map((x) => `${e.tagName}.${x.name}`)).filter((n) => /\.(style|on\w+)$/i.test(n)).concat([...d.querySelectorAll('script, a[href], link, base')].map((e) => e.tagName));
+  }, html);
+  expect(bad).toEqual([]); // 인라인 스타일·이벤트 속성·스크립트·링크 없음
+});

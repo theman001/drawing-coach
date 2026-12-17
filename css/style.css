@@ -453,7 +453,7 @@ details.adv summary { cursor: pointer; min-height: var(--touch); display: flex; 
 .ai-tag { position: absolute; top: 6px; right: 6px; padding: 1px 7px; border-radius: var(--r-sm); background: var(--c-accent); color: var(--c-on-accent); font-size: var(--fs-tiny); font-weight: 700; pointer-events: none; }
 .thumb-wrap .ai-tag { right: auto; left: 6px; }
 
-/* ---------- 성장 기록 (화면과 다운로드 파일이 같이 쓴다. 파일엔 .report / .rp- / .md 규칙만 복사된다) ---------- */
+/* ---------- 성장 기록 (화면과 다운로드 파일이 같이 쓴다. 파일엔 .report / .rp- / .md / .chart / .ch- 규칙만 복사된다) ---------- */
 .report-bar { align-items: center; }
 .report { display: flex; flex-direction: column; gap: var(--sp-6); max-width: 960px; margin: 0 auto; word-break: keep-all; }
 .report h1 { margin: 0 0 var(--sp-2); font-size: var(--fs-h1-project); }
@@ -483,6 +483,17 @@ details.adv summary { cursor: pointer; min-height: var(--touch); display: flex; 
 .rp-fix { margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--c-marker-soft); }
 .rp-sheet { overflow-x: auto; }
 .rp-empty { margin: 0; color: var(--c-ink-4); }
+.rp-flow { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.rp-flow li { display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface-muted); }
+.rp-flow small { font-size: var(--fs-meta); color: var(--c-ink-4); }
+.rp-verdict { margin: 0 0 var(--sp-2); color: var(--c-ink-2); }
+.rp-verdict b { padding: 1px 8px; border-radius: var(--r-sm); background: var(--c-ok-soft); color: var(--c-ok-text); }
+.rp-axes { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-4); margin: var(--sp-3) 0; }
+.rp-axes table { flex: 1 1 240px; border-collapse: collapse; font-size: var(--fs-small); }
+.rp-axes caption { text-align: left; font-weight: 700; padding-bottom: var(--sp-1); }
+.rp-axes th, .rp-axes td { text-align: left; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--c-line); }
+.rp-axes td { font-weight: 700; width: 3em; }
+.rp-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--c-ink-3); font-size: var(--fs-small); }
 .rp-note { margin-top: var(--sp-4); }
 .rp-trend { margin-bottom: var(--sp-3); }
 .rp-row { display: grid; grid-template-columns: 32px 1fr 28px; align-items: center; gap: var(--sp-3); font-size: var(--fs-small); }

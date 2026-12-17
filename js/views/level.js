@@ -11,12 +11,20 @@ export const measured = (records) => records.filter((r) => (r.kind === 'diagnosi
 const kindOf = (r) => (r.kind === 'exam' ? '시험' : '진단');
 
 /** 레이더 차트 2개(재현도·기본기). now는 진하게, prev는 점선으로 겹친다. */
-export function radars(now, prev) {
-  const sets = [[now, 'now', '이번'], [prev, 'prev', '이전']].filter(([r]) => r);
+export function radars(now, prev, tags = ['이번', '이전']) {
+  const sets = [[now, 'now', tags[0]], [prev, 'prev', tags[1]]].filter(([r]) => r);
   return Object.values(AXES).map((g) => {
     const keys = Object.keys(g.items);
     return chartBlock(g.label, Object.values(g.items), sets.map(([r, cls, tag]) => ({ cls, name: `${tag} ${kindOf(r)} ${fmtShort(r.createdAt)}`, values: keys.map((k) => r.meta.axes[k]) })));
   });
+}
+
+/** 종합 점수 추이 그래프 (측정이 2번 이상일 때만). all: measured() 결과(최신순), lv: project.level */
+export function trendOf(lv, all) {
+  const asc = all.slice().reverse();
+  const points = asc.map((r) => ({ label: fmtShort(r.createdAt), kind: kindOf(r), score: judgeLevel(r.meta.axes).overall }));
+  const marks = (lv?.history ?? []).map((x) => ({ name: x.to, before: (i => (i < 0 ? points.length : i))(asc.findIndex((r) => r.createdAt >= x.at)) }));
+  return points.length >= 2 && trendBlock(points, marks);
 }
 
 /**
@@ -34,8 +42,6 @@ export function levelCard({ project, records, exam, step, onPick, onPromote, ref
   const judged = now && judgeLevel(now.meta.axes);
   const last = lv?.history?.at(-1);
   const how = !lv ? '' : last && last.at === lv.at ? '졸업 시험에 합격해서 올라온 수준이에요.' : lv.diagnosed ? '진단으로 추정한 수준이에요. 맞지 않으면 바꿀 수 있어요.' : '직접 고른 수준이에요.';
-  const points = all.slice().reverse().map((r) => ({ label: fmtShort(r.createdAt), kind: kindOf(r), score: judgeLevel(r.meta.axes).overall }));
-  const marks = (lv?.history ?? []).map((x) => ({ name: x.to, before: (i => (i < 0 ? points.length : i))(all.slice().reverse().findIndex((r) => r.createdAt >= x.at)) }));
   return h('section', { class: 'card level-card', 'aria-label': '내 실력' },
     h('span', { class: 'mono-label' }, 'MY LEVEL'),
     h('h2', {}, lv ? `현재 수준: ${lv.current}` : '수준을 아직 몰라요'),
@@ -61,7 +67,7 @@ export function levelCard({ project, records, exam, step, onPick, onPromote, ref
       h('input', { type: 'checkbox', id: 'cmp-first', checked: cmpFirst, onchange: (e) => { cmpFirst = e.target.checked; refresh(); } }),
       h('span', {}, '직전 대신 처음 진단과 비교')),
     all.length === 1 && h('p', { class: 'small muted' }, '첫 측정이에요. 다음 측정부터 이전 결과와 겹쳐 비교해 줄게요.'),
-    points.length >= 2 && trendBlock(points, marks),
+    trendOf(lv, all),
     !lv?.diagnosed && !lv?.history?.length && step !== 2 && (project.styleSheet?.trim()
       ? h('p', { class: 'small' }, h('a', { href: `#/project/${project.id}/2` }, '2단계에서 수준 진단 받기'))
       : h('p', { class: 'small muted' }, '2단계에서 스타일 시트를 저장하면 진단을 받을 수 있어요.')),
