@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP } from '../llm.js';
 import { md } from '../markdown.js';
-import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepFocus, stepOf } from '../steps.js';
+import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { levelCard, measured, radars } from './level.js';
 import { firstOpenStep, nextFix } from './projects.js';
@@ -81,6 +81,7 @@ export async function projectView([id, stepStr], ctx) {
     }
     const sendsImages = files.length + existing.length > 0;
     let painting = false; // draw: false while the brief is written, true while the image is painted
+    let phase = ''; // draw: '' → 'check' (진단·시험 그림이 채점에 쓸 근거를 갖췄는지 확인) → 'redraw' (모자라서 한 번 더)
     const buttons = [...view.querySelectorAll('.ai-btn, .record-actions button')];
     buttons.forEach((b) => { b.disabled = true; });
     statusEl.className = 'status busy';
@@ -90,7 +91,8 @@ export async function projectView([id, stepStr], ctx) {
     const tick = () => {
       const s = Math.round((Date.now() - t0) / 1000);
       statusEl.textContent = draw
-        ? (painting ? `그림을 그리는 중… ${s}초 (최대 3분)` : `코치가 그릴 장면을 구상하는 중… ${s}초`)
+        ? (phase === 'check' ? `그림이 채점에 쓸 수 있는지 확인하는 중… ${s}초` : phase === 'redraw' ? `채점에 필요한 요소가 모자라 한 번 더 그리는 중… ${s}초 (최대 3분)`
+          : painting ? `그림을 그리는 중… ${s}초 (최대 3분)` : `코치가 그릴 장면을 구상하는 중… ${s}초`)
         : writing ? `코치가 답장을 쓰는 중… ${s}초` : `코치가 ${sendsImages ? '그림을 들여다보는' : '생각하는'} 중… ${s}초 (최대 3분)`;
     };
     tick();
@@ -120,7 +122,18 @@ export async function projectView([id, stepStr], ctx) {
         reply = await callLLM(conn, { system: buildImageBriefPrompt(project, n), text });
         painting = true;
         tick();
-        const blob = await generateImage(conn, { prompt: reply.slice(0, 1500) });
+        let blob = await generateImage(conn, { prompt: reply.slice(0, 1500) });
+        if (meta.diag || meta.exam) { // 채점할 근거(선·비율·명암·색·질감·구도)가 그림에 없으면 점수를 못 매긴다: 비전 모델로 확인하고, 모자라면 딱 한 번 다시 그린다
+          phase = 'check';
+          tick();
+          const missing = await callLLM(conn, { system: CHECK_SYSTEM, text: checkPrompt(), images: [blob] }, { timeoutMs: 60_000 }).then(parseCheck, () => null); // 검수가 실패해도 그림은 그대로 쓴다
+          if (missing && missing.length >= CHECK_MISS) {
+            phase = 'redraw';
+            tick();
+            blob = await generateImage(conn, { prompt: reply.slice(0, 1300) + redrawHint(missing) }).catch(() => blob); // 다시 그리기가 실패하면 처음 그림을 쓴다
+          }
+          phase = '';
+        }
         saved = await saveImages([new File([blob], 'ai-image', { type: blob.type })], { projectId: id, step: n, kind: 'gen' });
         sent = saved;
       } else {
@@ -206,7 +219,7 @@ export async function projectView([id, stepStr], ctx) {
           original && h('div', { class: 'thumbs' }, thumb(original, '진단 그림')),
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ai-btn', id: 'diag-make', onclick: () =>
             runAI({ kind: 'practiceImage', draw: true, text: PROMPTS.practiceImageDiag(), meta: { diag: true }, statusEl: diagStatus }) }, original ? '다시 만들기' : '진단 그림 만들기')),
-          h('p', { class: 'small muted' }, '이미지 모델 요금이 들어요. 누를 때만 만들어요.')),
+          h('p', { class: 'small muted' }, '이미지 모델 요금이 들어요. 누를 때만 만들어요. 채점에 필요한 요소가 모자라 보이면 한 번 더 그릴 수 있어요.')),
         h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '② 내 모작 올리기')), picker.el)),
       field('③ 메모 (선택)', memo),
       h('div', { class: 'row' }, aiBtn('수준 진단 받기', () => {
@@ -254,7 +267,7 @@ export async function projectView([id, stepStr], ctx) {
           original && h('div', { class: 'thumbs' }, thumb(original, '시험 그림')),
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ai-btn', id: 'exam-make', onclick: () =>
             runAI({ kind: 'practiceImage', draw: true, text: PROMPTS.practiceImageExam({ to: st.to }), meta: { exam: true, target: st.to }, statusEl: examStatus }) }, original ? '다시 만들기' : '시험 그림 만들기')),
-          h('p', { class: 'small muted' }, `시험을 볼 때마다 이미지 1장을 새로 만들어서 이미지 모델 요금이 들어요. 누를 때만 만들어요.`)),
+          h('p', { class: 'small muted' }, `시험을 볼 때마다 이미지 1장을 새로 만들어서 이미지 모델 요금이 들어요. 누를 때만 만들어요. 채점에 필요한 요소가 모자라 보이면 한 번 더 그릴 수 있어요.`)),
         h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '② 내 모작 올리기')), picker.el)),
       field('③ 메모 (선택)', memo),
       h('div', { class: 'row' }, aiBtn('졸업 시험 제출', () => {

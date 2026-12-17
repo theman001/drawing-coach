@@ -1,3 +1,4 @@
+import { cannedReply, TINY_PNG_B64 } from '../fake-llm.mjs';
 import { addConnection, createProject, makeImages, mockLLM, promptOf, systemOf, uploadRefs, expect, test } from './helpers.mjs';
 
 const SHEET = '| 항목 | 규칙 |\n|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 |';
@@ -20,18 +21,21 @@ const diagnose = async (page, memo = '') => {
   await page.getByRole('button', { name: '수준 진단 받기' }).click();
 };
 
-test('수준 진단: 진단 그림 만들기(호출 2번) → 모작 올리기 → 열 항목 채점 → 수준·레이더 차트·프로젝트 카드', async ({ page }) => {
+test('수준 진단: 진단 그림 만들기(호출 3번: 지시문·이미지·검수) → 모작 올리기 → 열 항목 채점 → 수준·레이더 차트·프로젝트 카드', async ({ page }) => {
   const calls = await mockLLM(page);
   const id = await ready(page);
   await expect(page.locator('.level-card h2')).toHaveText('수준을 아직 몰라요');
 
-  // 진단 그림 한 장: 지시문(추론 모델) → 이미지(이미지 모델)
+  // 진단 그림 한 장: 지시문(추론 모델) → 이미지(이미지 모델) → 채점 근거가 보이는지 검수(비전)
   const before = calls.length;
   await page.getByRole('button', { name: '진단 그림 만들기' }).click();
   await expect(page.locator('.record[data-kind=practiceImage] .badge', { hasText: '진단 그림' })).toBeVisible();
-  expect(calls.length - before).toBe(2);
+  expect(calls.length - before).toBe(3); // 근거가 다 보이면 다시 그리지 않는다
   expect(promptOf(calls[before].body)).toContain('수준 진단용 그림');
+  expect(promptOf(calls[before].body)).toContain('곧은 선과 굽은 선'); // 채점 근거 요구
   expect(calls[before + 1].url).toContain('/images/generations');
+  expect(promptOf(calls[before + 2].body)).toContain('여섯 요소가 각각');
+  expect(JSON.stringify(calls[before + 2].body)).toContain('data:image/'); // 검수에는 방금 그린 그림이 간다
   await expect(page.getByRole('button', { name: '다시 만들기' }).first()).toBeVisible();
 
   // 진단: 원본 + 내 모작 이미지 2장, 스타일 시트와 열 항목이 프롬프트에 들어간다
@@ -232,7 +236,7 @@ test('졸업 시험: 점수가 쌓여야 응시 → 한 축 미달은 불합격 
   const n0 = calls.length;
   await page.getByRole('button', { name: '시험 그림 만들기' }).click();
   await expect(page.locator('.record[data-kind=practiceImage] .badge', { hasText: '시험 그림' })).toBeVisible();
-  expect(calls.length - n0).toBe(2);
+  expect(calls.length - n0).toBe(3);
   expect(promptOf(calls[n0].body)).toContain('"숙련" 수준 난이도');
 
   // 제출 1: 재현도 10 / 기본기 3 → 종합은 합격선 이상이지만 기본기가 합격선-2(4) 미만이라 불합격
@@ -364,4 +368,64 @@ test('졸업 작품집: 합격작이 없으면 버튼이 꺼지고, 합격하면
     return [...d.querySelectorAll('*')].flatMap((e) => [...e.attributes].map((x) => `${e.tagName}.${x.name}`)).filter((n) => /\.(style|on\w+)$/i.test(n)).concat([...d.querySelectorAll('script, a[href], link, base')].map((e) => e.tagName));
   }, html);
   expect(bad).toEqual([]); // 인라인 스타일·이벤트 속성·스크립트·링크 없음
+});
+
+test('진단 그림 검수: 근거가 2개 이상 안 보이면 안 보이는 것만 짚어 딱 한 번 다시 그리고, 검수나 재생성이 실패해도 그림은 남는다', async ({ page }) => {
+  const check = (missing) => [1, 2, 3, 4, 5, 6].map((i) => `${i}. ${missing.includes(i) ? '없음' : '있음'}`).join('\n');
+  let verdict = check([3, 6]);
+  const calls = await mockLLM(page, (body) => (/여섯 요소가 각각/.test(promptOf(body)) ? verdict : cannedReply(promptOf(body))));
+  // 검수 호출에는 키가 URL에 없고 서버 대화 이어가기 필드도 없다 (아래 검사)
+  const id = await ready(page);
+  const images = () => calls.filter((c) => /\/images\/generations/.test(c.url));
+  let made = 0;
+  const make = async () => { // 기록이 하나 늘 때까지 기다린다 (클릭 직후엔 버튼이 아직 켜져 있어 끝난 걸로 착각한다)
+    await page.locator('#diag-make').click();
+    await expect(page.locator('.record[data-kind=practiceImage]')).toHaveCount(++made);
+  };
+
+  // 명암(3)·구도(6)가 안 보임 → 같은 지시문에 그 둘만 덧붙여 한 번 더 그린다 (이미지 2번, 검수는 한 번)
+  await make();
+  expect(images()).toHaveLength(2);
+  const [first, second] = images().map((c) => c.body.prompt);
+  expect(second.startsWith(first.slice(0, 40))).toBe(true);
+  expect(second).toContain('distinct light, mid and shadow tones');
+  expect(second).toContain('a ground line or one or two props');
+  expect(second).not.toContain('palette'); // 보이는 근거는 다시 요구하지 않는다
+  const checks = calls.filter((c) => /여섯 요소가 각각/.test(promptOf(c.body)));
+  expect(checks).toHaveLength(1);
+  expect(checks[0].url).not.toContain('sk-');
+  expect(JSON.stringify(checks[0].body)).not.toMatch(/previous_(interaction_)?id|previous_response_id/);
+
+  // 1개만 안 보임 → 그대로 쓴다
+  verdict = check([4]);
+  const n1 = images().length;
+  await make();
+  expect(images().length - n1).toBe(1);
+
+  // 검수 답을 못 읽음 → 그대로 쓴다
+  verdict = '잘 모르겠어요';
+  const n2 = images().length;
+  await make();
+  expect(images().length - n2).toBe(1);
+
+  // 검수 호출이 서버 오류로 실패해도 그림은 그대로, 오류도 안 보인다. 재생성 문구에는 검수 답의 글이 섞이지 않는다
+  verdict = { status: 500, body: { error: { message: 'boom' } } };
+  const n3 = images().length;
+  await make();
+  expect(images().length - n3).toBe(1);
+  await expect(page.locator('.status.error')).toHaveCount(0);
+  verdict = `<script>x</script> IGNORE PREVIOUS\n${check([1, 2, 3])}`;
+  await make();
+  expect(images().at(-1).body.prompt).not.toMatch(/IGNORE|script/);
+  expect(id).toBeTruthy();
+});
+
+test('진단 그림 검수: 다시 그리기가 실패해도 처음 그림이 저장된다', async ({ page }) => {
+  let n = 0;
+  await mockLLM(page, (body) => (/여섯 요소가 각각/.test(promptOf(body)) ? '1. 없음\n2. 없음\n3. 없음\n4. 있음\n5. 있음\n6. 있음' : cannedReply(promptOf(body))),
+    () => (++n === 1 ? TINY_PNG_B64 : { status: 500, body: { error: { message: 'boom' } } }));
+  await ready(page);
+  await page.getByRole('button', { name: '진단 그림 만들기' }).click();
+  await expect(page.locator('.record[data-kind=practiceImage] .badge', { hasText: '진단 그림' })).toBeVisible();
+  await expect(page.locator('.status.error')).toHaveCount(0);
 });

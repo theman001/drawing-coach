@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, graduationWorks, SCORABLE, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
+import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, graduationWorks, SCORABLE, CHECK_MISS, EVIDENCE, checkPrompt, parseCheck, redrawHint, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -457,4 +457,22 @@ test('진단·시험 그림 요청은 채점 열 항목을 전부 짚고, 글자
     assert.match(text, /글자·로고·워터마크·여러 컷/);
   }
   assert.match(PROMPTS.practiceImageExam({ to: '응용' }), /"응용" 수준 난이도/);
+});
+
+test('그림 검수: 여섯 줄을 다 읽어야 하고, 안 보이는 근거만 골라 다시 그릴 문구를 만든다', () => {
+  const lines = (...v) => v.map((x, i) => `${i + 1}. ${x}`).join('\n');
+  assert.deepEqual(parseCheck(lines('있음', '없음', '있음', '없음', '있음', '있음')), [1, 3]);
+  assert.deepEqual(parseCheck('1) **없음**\n2. 있음\n3. 있음\n4. 있음\n5. 있음\n6. 있음'), [0]); // 번호 표기·굵게도 읽는다
+  assert.deepEqual(parseCheck(lines('있음', '있음', '있음', '있음', '있음', '있음')), []);
+  assert.equal(parseCheck(lines('있음', '없음', '있음')), null); // 일부만 읽으면 없던 일
+  assert.equal(parseCheck('1. 있음\n1. 없음\n1. 없음\n1. 없음\n1. 없음\n1. 없음'), null); // 같은 번호 반복은 여섯 줄로 안 친다
+  assert.equal(parseCheck(`${'x'.repeat(100000)}\n${lines('없음')}`), null); // 긴 입력도 줄 단위로 짧게만 본다
+  assert.deepEqual(parseCheck(`<script>x</script>\n${lines('없음', '있음', '있음', '있음', '있음', '있음')}\n7. 없음\n1. 없음`), [0]); // 잡음·범위 밖 번호·뒤따르는 줄은 무시
+  assert.equal(parseCheck('1. 있음 2. 없음 3. 있음 4. 있음 5. 있음 6. 있음'), null); // 줄바꿈 없이 이어 쓴 답은 읽지 않는다
+  assert.equal(parseCheck('１. 있음\n２. 없음\n３. 있음\n４. 있음\n５. 있음\n６. 있음'), null); // 전각 숫자
+  assert.equal(CHECK_MISS, 2);
+  assert.equal(EVIDENCE.length, 6);
+  for (const [, ask] of EVIDENCE) assert.ok(checkPrompt().includes(ask));
+  assert.match(redrawHint([2, 5]), /distinct light, mid and shadow tones; a ground line/);
+  assert.doesNotMatch(redrawHint([2]), /palette|texture/);
 });
