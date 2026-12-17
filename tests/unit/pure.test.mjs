@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, graduationWorks, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
+import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, graduationWorks, SCORABLE, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -447,4 +447,14 @@ test('graduationWorks: 시작 수준부터 현재 수준까지 합격한 시험�
   assert.deepEqual(graduationWorks({}, recs), []); // 수준을 모르면 없다
   assert.deepEqual(graduationWorks(lv('가짜', '기초'), recs), []); // 알 수 없는 수준 이름
   assert.deepEqual(graduationWorks({ level: { start: '응용', current: '완성' } }, [exam('e', '완성', 10, 6)]), []); // 완성에는 졸업이 없다
+});
+
+test('진단·시험 그림 요청은 채점 열 항목을 전부 짚고, 글자·여러 컷을 막는다', () => {
+  const labels = Object.values(AXES).flatMap((g) => Object.values(g.items)); // 선/형태 … 명암·색 이해
+  for (const label of labels) assert.ok(SCORABLE.includes(label), `근거 목록에 없는 항목: ${label}`);
+  for (const text of [PROMPTS.practiceImageDiag(), PROMPTS.practiceImageExam({ to: '숙련' })]) {
+    assert.ok(text.includes(SCORABLE));
+    assert.match(text, /글자·로고·워터마크·여러 컷/);
+  }
+  assert.match(PROMPTS.practiceImageExam({ to: '응용' }), /"응용" 수준 난이도/);
 });
