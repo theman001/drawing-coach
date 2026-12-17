@@ -14,7 +14,7 @@ export async function homeView() {
 
   const row = (s) => h('li', {}, h('span', { class: 'n' }, num(s.n)), h('b', {}, s.title), h('span', {}, s.short));
   const loop = h('section', { class: 'card loop-card', 'aria-labelledby': 'loop-h' },
-    h('header', {}, h('h2', { id: 'loop-h' }, '한 프로젝트 = 한 그림체'), h('span', { class: 'muted small' }, '6단계')),
+    h('header', {}, h('h2', { id: 'loop-h' }, '그림체를 익히는 6단계')),
     h('ol', { class: 'loop-list' },
       row(STEPS[0]), row(STEPS[1]),
       h('li', { class: 'loop-group' },
