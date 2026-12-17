@@ -1,4 +1,4 @@
-import { addConnection, createProject, makeImages, mockLLM, promptOf, uploadRefs, expect, test } from './helpers.mjs';
+import { addConnection, createProject, makeImages, mockLLM, promptOf, systemOf, uploadRefs, expect, test } from './helpers.mjs';
 
 const SHEET = '| 항목 | 규칙 |\n|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 |';
 
@@ -144,4 +144,44 @@ test('스타일 시트 없이는 진단 그림을 만들 수 없고, 수준 정�
   await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 숙련');
   const backup = await page.evaluate(async () => (await import('/js/backup.js')).buildBackup());
   expect(backup.projects[0].level).toEqual({ start: '숙련', current: '숙련', diagnosed: false });
+});
+
+test('수준별 코칭: 코치 노트에 수준 목표, 요청의 시스템 프롬프트에 수준 지침, 모작 피드백의 지적 개수가 수준을 따른다', async ({ page }) => {
+  const calls = await mockLLM(page);
+  const id = await ready(page);
+  const setLevel = async (name) => {
+    await page.selectOption('#level-pick', name);
+    await page.getByRole('button', { name: '수준 바꾸기' }).click();
+    await expect(page.locator('.level-card h2')).toHaveText(`현재 수준: ${name}`);
+  };
+  const copyOnce = async () => {
+    const before = calls.length;
+    await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
+    await page.getByRole('button', { name: '모작 피드백 받기' }).click();
+    await expect.poll(() => calls.length).toBeGreaterThan(before);
+    return calls.at(-1).body;
+  };
+
+  await setLevel('기초');
+  // 2단계(해부·진단)는 지금 수준에 끌려가면 안 된다
+  const n0 = calls.length;
+  await page.getByRole('button', { name: '그림체 해부하기' }).click();
+  await expect(page.locator('.record[data-kind=dissect]')).toHaveCount(1);
+  expect(systemOf(calls[n0].body)).not.toContain('## 학습자 수준');
+
+  await page.goto(`/#/project/${id}/3`);
+  await expect(page.locator('.coach-note .level-goal')).toContainText('기초 수준에서는 핵심 규칙 3개만 챙겨요');
+  let body = await copyOnce();
+  expect(systemOf(body)).toContain('## 학습자 수준: 기초 (다음 목표: 숙련)');
+  expect(systemOf(body)).toContain('이 수준에서 이번 단계의 초점: 핵심 규칙 3개만 챙겨요');
+  expect(promptOf(body)).toContain('다른 점 1개');
+  expect(promptOf(body)).toMatch(/잘한 점.*칭찬/);
+  expect(promptOf(body)).toContain('그림체 규칙을 안 지킨 것 / 드로잉 기본 스킬이 모자란 것');
+  await expect(page.locator('.record[data-kind=copyFeedback] .score-big')).toHaveCount(1); // 점수와 "다음에 고칠 것" 줄은 그대로
+
+  await setLevel('완성');
+  await expect(page.locator('.coach-note .level-goal')).toContainText('완성 수준에서는 질감·빛·재질');
+  body = await copyOnce();
+  expect(systemOf(body)).toContain('## 학습자 수준: 완성 (가장 높은 수준)');
+  expect(promptOf(body)).toContain('다른 점 2~3개');
 });

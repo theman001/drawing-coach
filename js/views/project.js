@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP } from '../llm.js';
 import { md } from '../markdown.js';
-import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepOf } from '../steps.js';
+import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseScore, PROCREATE_PREAMBLE, PROMPTS, STEPS, stepFocus, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { levelCard } from './level.js';
 import { firstOpenStep, nextFix } from './projects.js';
@@ -377,7 +377,7 @@ export async function projectView([id, stepStr], ctx) {
           const [original] = chooser.selected();
           if (!original) return toast('원본을 골라 주세요.', 'warn');
           if (!picker.files.length) return toast('내 모작 이미지를 올려 주세요.', 'warn');
-          runAI({ kind: 'copyFeedback', text: PROMPTS.copyFeedback({ memo: memo.value }), existing: [original], files: picker.files, fileKind: 'copy', meta: { originalId: original.id } });
+          runAI({ kind: 'copyFeedback', text: PROMPTS.copyFeedback({ memo: memo.value, level: project.level?.current }), existing: [original], files: picker.files, fileKind: 'copy', meta: { originalId: original.id } });
         })),
         status)];
     },
@@ -449,7 +449,7 @@ export async function projectView([id, stepStr], ctx) {
           if (!s) return;
           if (!picker.files.length) return toast('그린 결과 이미지를 올려 주세요.', 'warn');
           const rules = ofKind('varyRules').find((r) => r.meta?.subject === s)?.text;
-          runAI({ kind: 'varyScore', text: PROMPTS.varyScore({ subject: s, rules, memo: memo.value }), files: picker.files, fileKind: 'variation', meta: { subject: s } });
+          runAI({ kind: 'varyScore', text: PROMPTS.varyScore({ subject: s, rules, memo: memo.value, level: project.level?.current }), files: picker.files, fileKind: 'variation', meta: { subject: s } });
         })),
         status)];
     },
@@ -613,11 +613,13 @@ export async function projectView([id, stepStr], ctx) {
     ctx.refresh();
   });
 
+  const levelGoal = n >= 3 ? stepFocus(project.level?.current, step.key) : '';
   const [have, want] = step.meter ? step.meter(stats) : [];
   const coachNote = h('section', { class: 'card coach-note', 'aria-label': '코치 노트' },
     h('span', { class: 'mono-label' }, `코치 노트 · STEP 0${n}`),
     h('h2', {}, step.goal),
     h('ol', {}, step.todo.map((t) => h('li', {}, t))),
+    levelGoal && h('p', { class: 'level-goal' }, h('strong', {}, `${project.level.current} 수준에서는`), ` ${levelGoal}`),
     h('div', { class: 'criteria' },
       h('div', { class: 'criteria-head' }, h('span', {}, '완료 기준'), want && h('span', { class: 'mono' }, `${have} / ${want}`)),
       want && h('div', { class: 'segs', role: 'img', 'aria-label': `권장 ${want} 중 ${have}` }, Array.from({ length: want }, (_, i) => h('span', { class: i < have ? 'on' : '' }))),

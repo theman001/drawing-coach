@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { AXES, AXIS_KEYS, buildHistory, judgeLevel, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
+import { AXES, AXIS_KEYS, buildHistory, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -294,6 +294,37 @@ test('judgeLevel: 열 항목이 다 있어야 하고, 60:40 가중 평균으로 
   const mix = judgeLevel({ ...TEN(8), steady: 2, observe: 2, sense: 2, tone: 2 }); // 재현도 8, 기본기 2: 종합 5.6이지만 두 축이 2수준 넘게 벌어졌다
   assert.deepEqual([mix.repro, mix.basic, mix.overall], [8, 2, 5.6]);
   assert.equal(mix.level, '숙련'); // 약한 쪽(기초) 한 칸 위까지만
+});
+
+test('수준 지침: 3~6단계 시스템 프롬프트에만 들어가고(진단은 제외), 수준을 모르면 예전과 같다', () => {
+  const none = { goal: 'g', styleSheet: 'S', mySheet: 'M' };
+  const lv = { ...none, level: { start: '기초', current: '숙련', diagnosed: true } };
+  for (const n of [3, 4, 5, 6]) {
+    const sys = buildSystemPrompt(lv, n);
+    assert.ok(sys.includes('## 학습자 수준: 숙련 (다음 목표: 응용)'), `step ${n}`);
+    assert.ok(sys.includes('이 수준에서 이번 단계의 초점:'));
+    assert.ok(!buildSystemPrompt(none, n).includes('## 학습자 수준'));
+  }
+  for (const n of [1, 2]) assert.ok(!buildSystemPrompt(lv, n).includes('## 학습자 수준'), `step ${n}: 진단이 지금 수준에 끌려가면 안 된다`);
+  assert.ok(buildSystemPrompt({ ...lv, level: { start: '숙련', current: '완성' } }, 3).includes('(가장 높은 수준)'));
+  assert.equal(levelBrief('없는 수준'), '');
+  assert.ok(levelBrief('기초').includes('다음 수준의 요구를 아직 못 해도 약점으로 몰지 마'));
+  assert.ok(buildSystemPrompt(lv, 3).includes('규칙 5~8개')); // 수준별 규칙 범위
+});
+
+test('수준별 지적 개수와 피드백 3덩어리: 기초 1, 숙련 2, 응용·완성 2~3, 수준을 모르면 2', () => {
+  assert.deepEqual(['기초', '숙련', '응용', '완성', undefined, '??'].map(issuesOf), ['1개', '2개', '2~3개', '2~3개', '2개', '2개']);
+  for (const l of LEVELS) for (const k of ['copy', 'drill', 'vary', 'own']) assert.ok(stepFocus(l.name, k), `${l.name} ${k}`);
+  assert.equal(stepFocus(undefined, 'copy'), '');
+  const copy = PROMPTS.copyFeedback({ memo: '', level: '기초' });
+  assert.ok(copy.includes('다른 점 1개') && copy.includes('잘한 점') && copy.includes('원인') && copy.includes('몇 분'));
+  assert.ok(PROMPTS.copyFeedback({ memo: '' }).includes('다른 점 2개'));
+  assert.ok(copy.trimEnd().endsWith('다음에 고칠 것: (한 문장)"으로 끝내.')); // 드릴이 읽는 줄은 그대로
+  assert.equal(parseScore('x\n점수: 6/10\n다음에 고칠 것: y'), 6);
+  assert.ok(PROMPTS.varyScore({ subject: 's', rules: '', memo: '', level: '완성' }).includes('어긋난 규칙 2~3개'));
+  assert.ok(PROMPTS.varyScore({ subject: 's' }).trimEnd().endsWith('"점수: N/10" 형식으로 0~10 사이 정수를 적어.'));
+  assert.ok(PROMPTS.drillAssign({ feedback: [] }).includes('기본 스킬'));
+  for (const t of ['## 흔들리는 항목', '## 잘 지킨 항목', '## 다음에 의식할 규칙']) assert.ok(PROMPTS.ownCheck({ count: 2, memo: '' }).includes(t));
 });
 
 test('백업: 수준과 진단 점수는 화이트리스트로만 살아남는다', () => {

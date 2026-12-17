@@ -29,7 +29,8 @@ description: 드로잉 코치 6단계(수집·해부·모작·드릴·변주·�
 6. 1·2단계는 `auto: true`로 데이터에서 완료가 계산된다(레퍼런스 ≥ 1, 스타일 시트 저장). 자동 판정 규칙 자체는 `project.js`의 `auto` 객체에 있다.
 7. 코치 원칙의 "링크·이미지·HTML 금지"는 지우지 않는다. 렌더러가 어차피 막지만, 모델이 표/목록으로 답하도록 유도하는 역할을 한다.
 8. 프롬프트에 사용자 입력(메모, 그릴 대상)을 끼울 때는 `memoLine()`처럼 비어 있으면 줄 자체를 빼서 빈 "메모:" 줄이 생기지 않게 한다.
-9. 시스템 프롬프트 조립은 `buildSystemPrompt(project, n)`. 3~5단계 = 스타일 시트, 6단계 = 내 시트. 바꾸면 단위 테스트 "system prompt carries the right reference sheet"를 갱신한다.
+9. **수준(`LEVELS`)**: 이름 4개(기초·숙련·응용·완성)는 승인된 값이라 바꾸기 전에 상의한다. `LEVELS[].issues`(지적 개수)·`rules`·`step`(copy/drill/vary/own 초점)과 `levelBrief`가 3~6단계 시스템 프롬프트와 코치 노트에 들어간다. `PROMPTS.copyFeedback`·`varyScore`는 `level`을 받아 지적 개수를 바꾼다. 피드백은 강점 → 약점 진단(원인: 규칙 미적용/스킬 부족) → 처방 순서를 지킨다.
+10. 시스템 프롬프트 조립은 `buildSystemPrompt(project, n)`. 3~5단계 = 스타일 시트, 6단계 = 내 시트. 바꾸면 단위 테스트 "system prompt carries the right reference sheet"를 갱신한다.
 
 ## 톤
 - UI 문구: 한국어 해요체, 친근하고 유쾌하게. 이모지는 쓰지 않는다 (아이콘은 `js/icons.js`).
