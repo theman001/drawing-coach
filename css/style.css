@@ -510,6 +510,11 @@ details.adv summary { cursor: pointer; min-height: var(--touch); display: flex; 
 .reset-list { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .reset-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--c-line); }
 .reset-list p { margin: var(--sp-1) 0 0; }
+@media (min-width: 961px) { /* PC: 세 기능을 가로로 */
+  .data-grid .danger { grid-column: 1 / -1; }
+  .reset-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-5); }
+  .reset-list li { flex-direction: column; align-items: flex-start; justify-content: space-between; }
+}
 
 /* 내 실력 카드 + 실력 그래프 (js/chart.js, js/views/level.js) */
 .level-card h2 { font-size: var(--fs-h3); line-height: 1.4; margin: var(--sp-2) 0 var(--sp-2); }
