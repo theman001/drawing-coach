@@ -165,7 +165,7 @@ ${Object.values(AXES).map((g) => `- ${g.label} (${g.hint}): ${Object.values(g.it
 답은 이 순서로 써:
 1. 잘한 점 한두 문장 (구체적으로 칭찬하고 응원해 줘)
 2. 가장 먼저 고치면 좋을 점 1개와 고치는 법 (스킬이 모자란 거면 연습법까지)
-3. 마지막에 열 줄. 줄마다 "항목: N/10 — 한 줄 근거" 형식이고, 항목 이름은 위 목록과 똑같이 써. 이 형식의 줄은 답 맨 끝 열 줄에만 쓰고 다른 곳에서는 쓰지 마.`;
+3. 마지막에 열 줄. 줄마다 항목 이름으로 시작해서 "항목: N/10 — 한 줄 근거" 형식으로 쓰고(그룹 제목을 줄 앞에 붙이지 마), 항목 이름은 위 목록과 똑같이 써. 이 형식의 줄은 답 맨 끝 열 줄에만 쓰고 다른 곳에서는 쓰지 마.`;
 
 /** User-message prompts, keyed by record kind. */
 export const PROMPTS = {
@@ -319,8 +319,11 @@ const AXIS_TAIL = 15; // 답 맨 끝 열 줄 + 여유
  * 열 줄은 답 맨 끝에 쓰라고 시켰으니 끝 AXIS_TAIL줄만 읽는다: 앞부분(시트·그림 속 글을 따라 쓴 줄)에 섞인 점수는 무시한다.
  */
 export function parseAxes(text) {
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  // 실제 모델은 그룹의 첫 줄에 그룹 제목을 붙이기도 한다("그림체 재현도 (…): 선/형태: 4/10"): 알려진 그룹 제목 접두만 허용한다
+  const group = `(?:(?:${Object.values(AXES).map((g) => esc(g.label)).join('|')})[^:：\\n]{0,30}[:：][ \\t*]*)?`;
   const rows = Object.values(AXES).flatMap((g) => Object.entries(g.items)).map(([key, label]) =>
-    [key, new RegExp(`^[ \\t>*•-]*${label.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}[ \\t*]*[:：][ \\t*]*(\\d+(?:\\.\\d+)?)[ \\t*]*\\/[ \\t]*10`)]);
+    [key, new RegExp(`^[ \\t>*•-]*${group}${esc(label)}[ \\t*]*[:：][ \\t*]*(\\d+(?:\\.\\d+)?)[ \\t*]*\\/[ \\t]*10`)]);
   const out = {};
   for (const line of String(text).split('\n').slice(-AXIS_TAIL)) {
     const l = line.slice(0, 200);

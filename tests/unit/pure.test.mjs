@@ -289,6 +289,25 @@ test('parseAxes: 공백·줄바꿈을 잔뜩 채운 20만 자 응답도 바로 �
   assert.equal(parseAxes(`${'a\n'.repeat(30)}${LABELS_FOR_TEST.map((l) => `${l}: 5/10`).join('\n')}\n마무리 한 줄`).line, 5); // 끝에 한 줄쯤 덧붙여도 읽는다
 });
 
+test('parseAxes: 실제 모델(gpt-5.6-luna) 응답처럼 그룹 제목이 첫 줄에 붙어도 열 항목을 다 읽는다', () => {
+  const real = `그림체 재현도 (원본과 같은 그림체인지): 선/형태: 4/10 — 전체 실루엣은 비슷하지만 외곽선이 충분히 굵지 않다.
+비율: 6/10 — 머리와 몸의 비율은 유지했다.
+명암: 2/10 — 2단 셀 음영이 거의 구분되지 않는다.
+색: 6/10 — 저채도 파스텔 계열이다.
+질감·브러시: 3/10 — 가장자리가 흐릿하다.
+구도: 7/10 — 대상이 중앙에 있다.
+드로잉 기본기: 선 안정성: 4/10 — 선이 흐리다.
+형태 관찰: 6/10 — 큰 특징을 잘 관찰했다.
+비율 감각: 6/10 — 팔다리 길이에서 차이가 난다.
+명암·색 이해: 4/10 — 빛과 그림자를 정리하지 못했다.`;
+  const a = parseAxes(real);
+  assert.deepEqual(a, { line: 4, ratio: 6, shade: 2, color: 6, texture: 3, comp: 7, steady: 4, observe: 6, sense: 6, tone: 4 });
+  assert.deepEqual(judgeLevel(a), { repro: 4.7, basic: 5, overall: 4.8, level: '숙련' });
+  assert.equal(parseAxes('**그림체 재현도**: **선/형태**: 8/10').line, 8); // 굵게 + 그룹 제목
+  assert.deepEqual(parseAxes('아무 제목: 선/형태: 8/10'), {}); // 모르는 접두는 받지 않는다
+  assert.ok(!('line' in parseAxes('그림체 재현도 ' + 'x'.repeat(40) + ': 선/형태: 8/10'))); // 접두는 30자까지
+});
+
 test('judgeLevel: 열 항목이 다 있어야 하고, 60:40 가중 평균으로 구간을 나눈다', () => {
   assert.equal(judgeLevel({}), null);
   assert.equal(judgeLevel({ ...TEN(5), line: undefined }), null);
