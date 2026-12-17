@@ -212,7 +212,7 @@ test('졸업 시험: 점수가 쌓여야 응시 → 한 축 미달은 불합격 
     await expect(page.locator('.level-card h2')).toHaveText(`현재 수준: ${name}`);
   };
   await pick('기초');
-  const exam = page.locator('.card', { has: page.locator('h2', { hasText: '졸업 시험' }) });
+  const exam = page.locator('.card:not(.coach-note)', { has: page.locator('h2', { hasText: '졸업 시험' }) });
 
   // 점수가 모자라면 응시 못 한다
   await page.goto(`/#/project/${id}/6`);
@@ -332,7 +332,7 @@ test('졸업 작품집: 합격작이 없으면 버튼이 꺼지고, 합격하면
   await page.reload();
   await page.getByRole('button', { name: '시험 그림 만들기' }).click();
   await expect(page.locator('.record[data-kind=practiceImage] .badge', { hasText: '시험 그림' })).toBeVisible();
-  await page.locator('.card', { has: page.locator('h2', { hasText: '졸업 시험' }) }).locator('.dropzone input[type=file]').setInputFiles(await makeImages(page, 1));
+  await page.locator('.card:not(.coach-note)', { has: page.locator('h2', { hasText: '졸업 시험' }) }).locator('.dropzone input[type=file]').setInputFiles(await makeImages(page, 1));
   await page.getByRole('button', { name: '졸업 시험 제출' }).click();
   await expect(page.locator('.record[data-kind=exam] .badge', { hasText: '합격' })).toBeVisible();
 
