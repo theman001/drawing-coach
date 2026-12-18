@@ -168,6 +168,20 @@ ${Object.values(AXES).map((g) => `- ${g.label} (${g.hint}): ${Object.values(g.it
 2. 가장 먼저 고치면 좋을 점 1개와 고치는 법 (스킬이 모자란 거면 연습법까지)
 3. 마지막에 열 줄. 줄마다 항목 이름으로 시작해서 "항목: N/10 — 한 줄 근거" 형식으로 쓰고(그룹 제목을 줄 앞에 붙이지 마), 항목 이름은 위 목록과 똑같이 써. 이 형식의 줄은 답 맨 끝 열 줄에만 쓰고 다른 곳에서는 쓰지 마.`;
 
+/**
+ * 진단·졸업 시험 때 어떻게 그렸는지(학습자가 고른다). 점수의 신뢰도가 달라지기 때문이다: 아래 레이어에 깔고 따라 그리면(트레이싱)
+ * 선·비율·형태 점수가 실력보다 높게 나온다. 합격 판정은 방식과 무관하고, 트레이싱이면 화면에 태그만 붙는다.
+ */
+export const METHODS = { side: '옆에 띄워 보고 그림', trace: '깔고 따라 그림 (트레이싱)', memory: '보지 않고 그림' };
+export const METHOD_DEFAULT = 'side';
+const METHOD_NOTE = {
+  side: ' 원본을 옆에 띄워 두고 보면서 그렸어.',
+  trace: ' 원본을 아래 레이어에 깔고 투명도를 낮춰 그 위에 따라 그렸어. 원본을 그대로 따라간 거라 선 안정성·비율 감각·형태 관찰은 내 실력의 근거로 약해. 그 항목들은 후하게 주지 말고, 근거 줄에 "트레이싱이라 근거가 약함"이라고 적어 줘.',
+  memory: ' 원본을 보지 않고 그렸어. 보지 않았으니 형태 관찰과 비율 감각이 실력을 잘 보여 줘. 원본과 다른 곳은 기억 탓인지 실력 탓인지 가려서 근거 줄에 적어 줘.',
+};
+/** "그린 방식" 줄. 모르는 값이면 줄 자체를 뺀다 (백업·옛 기록). */
+const methodLine = (m) => (typeof m === 'string' && Object.hasOwn(METHODS, m) ? `\n그린 방식: ${METHODS[m]}.${METHOD_NOTE[m]}\n` : '');
+
 /** User-message prompts, keyed by record kind. */
 /**
  * 진단·시험 그림이 채점 열 항목(AXES)을 전부 잴 수 있게 하는 근거 여섯 개: [채점 항목, 그림에 보여야 할 것, 다시 그릴 때 이미지 모델에 덧붙일 영어 문구].
@@ -287,7 +301,7 @@ ${focus?.trim()
 - 학습자가 한 번 따라 그려 실력을 재는 그림이야. 너무 복잡하지도 너무 단순하지도 않은 중간 난이도로.
 ${SCORABLE}`,
 
-  diagnosis: ({ sheet, memo }) => `첫 번째 이미지는 진단용 원본, 두 번째 이미지는 내 모작이야. 지금 내 수준을 재려고 해.${memoLine(memo)}
+  diagnosis: ({ sheet, memo, method }) => `첫 번째 이미지는 진단용 원본, 두 번째 이미지는 내 모작이야. 지금 내 수준을 재려고 해.${memoLine(memo)}${methodLine(method)}
 ${sheetBlock(sheet)}
 ${axisAsk()}`,
 
@@ -297,7 +311,7 @@ ${axisAsk()}`,
 - 학습자가 한 번 따라 그려 "${to}" 수준을 넘는지 보는 그림이야.
 ${SCORABLE}`,
 
-  exam: ({ sheet, memo, from, to }) => `첫 번째 이미지는 졸업 시험 원본, 두 번째 이미지는 내 모작이야. "${from}" 수준을 마치고 다음 수준인 "${to}"에 도전하는 졸업 시험이야.${memoLine(memo)}
+  exam: ({ sheet, memo, from, to, method }) => `첫 번째 이미지는 졸업 시험 원본, 두 번째 이미지는 내 모작이야. "${from}" 수준을 마치고 다음 수준인 "${to}"에 도전하는 졸업 시험이야.${memoLine(memo)}${methodLine(method)}
 ${sheetBlock(sheet)}
 "${to}" 수준이 요구하는 실력: ${LEVELS.find((l) => l.name === to)?.skills}. 합격 여부는 내가 점수로 계산하니까 합격·불합격은 말하지 마.
 ${axisAsk()}`,

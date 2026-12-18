@@ -487,6 +487,7 @@ details.adv summary { cursor: pointer; min-height: var(--touch); display: flex; 
 .rp-flow li { display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface-muted); }
 .rp-flow small { font-size: var(--fs-meta); color: var(--c-ink-4); }
 .rp-verdict { margin: 0 0 var(--sp-2); color: var(--c-ink-2); }
+.rp-tag { margin-left: var(--sp-2); padding: 1px 8px; border-radius: var(--r-sm); border: 1px solid var(--c-line-strong); color: var(--c-ink-3); font-size: var(--fs-meta); font-weight: 600; }
 .rp-verdict b { padding: 1px 8px; border-radius: var(--r-sm); background: var(--c-ok-soft); color: var(--c-ok-text); }
 .rp-axes { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-4); margin: var(--sp-3) 0; }
 .rp-axes table { flex: 1 1 240px; border-collapse: collapse; font-size: var(--fs-small); }

@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP } from '../llm.js';
 import { md } from '../markdown.js';
-import { buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
+import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { levelCard, measured, radars } from './level.js';
 import { firstOpenStep, nextFix } from './projects.js';
@@ -200,6 +200,8 @@ export async function projectView([id, stepStr], ctx) {
 
   const aiBtn = (label, onclick) => h('button', { type: 'button', class: 'btn primary ai-btn', onclick }, label);
   const field = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
+  /** 진단·졸업 시험 제출 때 "어떻게 그렸는지" 고르기 (점수 신뢰도에 쓰이고, 트레이싱이면 기록에 태그가 붙는다) */
+  const methodPick = (id) => h('select', { id, 'aria-label': '그린 방식' }, Object.entries(METHODS).map(([k, label]) => h('option', { value: k }, label)));
   const memoBox = (id, placeholder = '헷갈렸던 점, 의도한 점 등 (선택)') => h('textarea', { id, rows: 2, maxlength: 2000, placeholder });
   const needRefs = () => h('p', { class: 'empty' }, '먼저 ', h('a', { href: `#/project/${id}/1` }, '1단계에서 레퍼런스'), '를 올려 주세요.');
   const sheetWarning = () => !project.styleSheet?.trim() &&
@@ -212,6 +214,8 @@ export async function projectView([id, stepStr], ctx) {
     const original = imgRec && imgById.get(imgRec.imageIds?.[0]);
     const picker = filePicker({ multiple: false, label: '진단 그림을 따라 그린 내 그림을 고르거나 끌어다 놓으세요' });
     const memo = memoBox('diag-memo');
+    const method = methodPick('diag-method');
+    method.value = METHOD_DEFAULT;
     return section('수준 진단',
       h('p', { class: 'muted' }, '스타일 시트의 규칙이 또렷이 보이는 쉬운 그림을 AI가 한 장 만들어요. 한 번 따라 그려 올리면 그림체 재현도와 드로잉 기본기를 채점하고 시작 수준을 추정해요. 한 장만 보는 추정이라 틀릴 수 있고, 오른쪽 "내 실력"에서 직접 바꿀 수 있어요.'),
       h('div', { class: 'pair' },
@@ -221,11 +225,12 @@ export async function projectView([id, stepStr], ctx) {
             runAI({ kind: 'practiceImage', draw: true, text: PROMPTS.practiceImageDiag(), meta: { diag: true }, statusEl: diagStatus }) }, original ? '다시 만들기' : '진단 그림 만들기')),
           h('p', { class: 'small muted' }, '이미지 모델 요금이 들어요. 누를 때만 만들어요. 채점에 필요한 요소가 모자라 보이면 한 번 더 그릴 수 있어요.')),
         h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '② 내 모작 올리기')), picker.el)),
-      field('③ 메모 (선택)', memo),
+      field('③ 어떻게 그렸나요?', method),
+      field('④ 메모 (선택)', memo),
       h('div', { class: 'row' }, aiBtn('수준 진단 받기', () => {
         if (!original) return toast('먼저 진단 그림을 만들어 주세요.', 'warn');
         if (!picker.files.length) return toast('따라 그린 그림을 올려 주세요.', 'warn');
-        runAI({ kind: 'diagnosis', text: PROMPTS.diagnosis({ sheet: project.styleSheet, memo: memo.value }), existing: [original], files: picker.files, fileKind: 'diag', meta: { originalId: original.id }, statusEl: diagStatus });
+        runAI({ kind: 'diagnosis', text: PROMPTS.diagnosis({ sheet: project.styleSheet, memo: memo.value, method: method.value }), existing: [original], files: picker.files, fileKind: 'diag', meta: { originalId: original.id, method: method.value }, statusEl: diagStatus });
       })),
       diagStatus);
   }
@@ -261,6 +266,8 @@ export async function projectView([id, stepStr], ctx) {
     const original = imgRec && imgById.get(imgRec.imageIds?.[0]);
     const picker = filePicker({ multiple: false, label: '시험 그림을 따라 그린 내 그림을 고르거나 끌어다 놓으세요' });
     const memo = memoBox('exam-memo');
+    const method = methodPick('exam-method');
+    method.value = METHOD_DEFAULT;
     return section('졸업 시험', ...head,
       h('div', { class: 'pair' },
         h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '① 시험 그림 만들기')),
@@ -269,11 +276,12 @@ export async function projectView([id, stepStr], ctx) {
             runAI({ kind: 'practiceImage', draw: true, text: PROMPTS.practiceImageExam({ to: st.to }), meta: { exam: true, target: st.to }, statusEl: examStatus }) }, original ? '다시 만들기' : '시험 그림 만들기')),
           h('p', { class: 'small muted' }, `시험을 볼 때마다 이미지 1장을 새로 만들어서 이미지 모델 요금이 들어요. 누를 때만 만들어요. 채점에 필요한 요소가 모자라 보이면 한 번 더 그릴 수 있어요.`)),
         h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '② 내 모작 올리기')), picker.el)),
-      field('③ 메모 (선택)', memo),
+      field('③ 어떻게 그렸나요?', method),
+      field('④ 메모 (선택)', memo),
       h('div', { class: 'row' }, aiBtn('졸업 시험 제출', () => {
         if (!original) return toast('먼저 시험 그림을 만들어 주세요.', 'warn');
         if (!picker.files.length) return toast('따라 그린 그림을 올려 주세요.', 'warn');
-        runAI({ kind: 'exam', text: PROMPTS.exam({ sheet: project.styleSheet, memo: memo.value, from, to: st.to }), existing: [original], files: picker.files, fileKind: 'exam', meta: { originalId: original.id, from, target: st.to }, statusEl: examStatus });
+        runAI({ kind: 'exam', text: PROMPTS.exam({ sheet: project.styleSheet, memo: memo.value, from, to: st.to, method: method.value }), existing: [original], files: picker.files, fileKind: 'exam', meta: { originalId: original.id, from, target: st.to, method: method.value }, statusEl: examStatus });
       })),
       examStatus);
   }
@@ -604,6 +612,7 @@ export async function projectView([id, stepStr], ctx) {
         h('span', { class: 'badge accent' }, KIND_LABEL[r.kind] || r.kind, FEEDBACK_KINDS.includes(r.kind) && ` #${numOf(r)}`),
         r.kind === 'practiceImage' && h('span', { class: 'badge' }, r.meta?.diag ? '진단 그림' : r.meta?.exam ? '시험 그림' : 'AI 생성'),
         verdict && h('span', { class: `badge ${verdict.pass ? 'ok' : 'warn'}` }, verdict.pass ? '합격' : '불합격'),
+        (r.kind === 'exam' || r.kind === 'diagnosis') && r.meta?.method === 'trace' && h('span', { class: 'badge soft', title: METHODS.trace }, '트레이싱'),
         r.meta?.subject && h('span', { class: 'badge soft' }, r.meta.subject),
         r.meta?.focus && h('span', { class: 'badge soft' }, r.meta.focus),
         (r.kind === 'varyScore' || Number.isFinite(score)) && h('span', { class: `badge ${Number.isFinite(score) ? (score >= 7 ? 'ok' : 'accent') : 'soft'}` }, Number.isFinite(score) ? `${score}/10` : '점수 못 읽음'),

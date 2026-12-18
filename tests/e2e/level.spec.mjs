@@ -429,3 +429,50 @@ test('진단 그림 검수: 다시 그리기가 실패해도 처음 그림이 �
   await expect(page.locator('.record[data-kind=practiceImage] .badge', { hasText: '진단 그림' })).toBeVisible();
   await expect(page.locator('.status.error')).toHaveCount(0);
 });
+
+test('그린 방식: 진단·시험 제출 때 고르고 프롬프트에 실리며, 트레이싱이어도 합격은 그대로이고 태그만 붙는다 (기록·졸업 작품집·백업)', async ({ page }) => {
+  const calls = await mockLLM(page);
+  const id = await ready(page);
+
+  // 진단: 기본은 "옆에 띄워 보고 그림", 트레이싱을 고르면 프롬프트에 그 줄과 근거 약함 안내가 실린다
+  await page.getByRole('button', { name: '진단 그림 만들기' }).click();
+  await expect(page.locator('.record[data-kind=practiceImage]')).toHaveCount(1);
+  await expect(page.locator('#diag-method')).toHaveValue('side');
+  await page.selectOption('#diag-method', 'trace');
+  await diagnose(page);
+  await expect(page.locator('.record[data-kind=diagnosis]')).toHaveCount(1);
+  const diagPrompt = promptOf(calls.at(-1).body);
+  expect(diagPrompt).toContain('그린 방식: 깔고 따라 그림 (트레이싱). 원본을 아래 레이어에 깔고 투명도를 낮춰');
+  expect(diagPrompt).toContain('트레이싱이라 근거가 약함');
+  await expect(page.locator('.record[data-kind=diagnosis] .badge', { hasText: '트레이싱' })).toBeVisible();
+
+  // 졸업 시험: 트레이싱으로 제출해도 합격 판정은 그대로 (태그만)
+  await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 숙련'); // 진단으로 추정한 수준에서 숙련 → 응용 시험을 본다 (합격선 7)
+  const T = Date.now();
+  await seed(page, [...[7, 7, 7].map((score, i) => ({ id: `s${i}`, projectId: id, step: 3, kind: 'copyFeedback', meta: { score }, createdAt: T + i }))]);
+  await page.goto(`/#/project/${id}/6`);
+  await page.reload();
+  await page.getByRole('button', { name: '시험 그림 만들기' }).click();
+  await expect(page.locator('.record[data-kind=practiceImage] .badge', { hasText: '시험 그림' })).toBeVisible();
+  await expect(page.locator('#exam-method')).toHaveValue('side');
+  await page.selectOption('#exam-method', 'trace');
+  await page.locator('.card:not(.coach-note)', { has: page.locator('h2', { hasText: '졸업 시험' }) }).locator('.dropzone input[type=file]').setInputFiles(await makeImages(page, 1));
+  await page.fill('#exam-memo', `ECHO>>잘했어요\n${lines(8, 8)}<<ECHO`);
+  await page.getByRole('button', { name: '졸업 시험 제출' }).click();
+  const card = page.locator('.record[data-kind=exam]').first();
+  await expect(card.locator('.badge', { hasText: '합격' })).toBeVisible(); // 방식과 무관하게 합격
+  await expect(card.locator('.badge', { hasText: '트레이싱' })).toBeVisible();
+  expect(promptOf(calls.at(-1).body)).toContain('그린 방식: 깔고 따라 그림 (트레이싱). 원본을 아래 레이어에 깔고 투명도를 낮춰');
+
+  // 졸업 작품집·다운로드에도 태그, 백업에는 방식이 남는다
+  await page.goto(`/#/project/${id}/portfolio`);
+  await expect(page.locator('.rp-verdict')).toContainText('합격');
+  await expect(page.locator('.rp-verdict .rp-tag')).toHaveText('트레이싱');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /다운로드/ }).click()]);
+  const html = await (await import('node:fs/promises')).readFile(await download.path(), 'utf8');
+  expect(html).toContain('트레이싱');
+  expect(html).toContain('.rp-tag');
+  const backup = await page.evaluate(async () => (await import('/js/backup.js')).buildBackup());
+  expect(backup.records.filter((r) => r.meta?.method === 'trace').map((r) => r.kind).sort()).toEqual(['diagnosis', 'exam']);
+
+});

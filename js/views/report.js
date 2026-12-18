@@ -110,7 +110,7 @@ export function buildPortfolio(project, images, records) {
     const fix = nextFix(r.text);
     return h('section', { class: 'rp-step rp-work' },
       h('h2', {}, `${level} 졸업 작품`, h('small', {}, `${next} 수준으로 올라가는 시험 · ${fmtDate(r.createdAt)}`)),
-      h('p', { class: 'rp-verdict' }, h('b', {}, '합격'), ` 종합 ${v.overall} (합격선 ${v.line}) · 그림체 재현도 ${v.repro} · 드로잉 기본기 ${v.basic}`),
+      h('p', { class: 'rp-verdict' }, h('b', {}, '합격'), r.meta?.method === 'trace' && h('span', { class: 'rp-tag' }, '트레이싱'), ` 종합 ${v.overall} (합격선 ${v.line}) · 그림체 재현도 ${v.repro} · 드로잉 기본기 ${v.basic}`),
       h('div', { class: 'rp-figs' }, orig && fig(orig, 'AI가 만든 시험 원본'), mine && fig(mine, '내가 따라 그린 졸업 작품')),
       h('div', { class: 'rp-axes' }, Object.values(AXES).map((g) => h('table', {},
         h('caption', {}, g.label),

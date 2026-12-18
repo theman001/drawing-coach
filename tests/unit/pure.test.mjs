@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import { okBaseUrl } from '../../js/llm.js';
 import { renderMarkdown } from '../../js/markdown.js';
-import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, graduationWorks, SCORABLE, TIP_LABELS, TIPS_ASK, CHECK_MISS, EVIDENCE, checkPrompt, parseCheck, redrawHint, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
+import { AXES, AXIS_KEYS, buildHistory, courseScore, examState, examVerdict, GRAD, graduationWorks, METHODS, SCORABLE, TIP_LABELS, TIPS_ASK, CHECK_MISS, EVIDENCE, checkPrompt, parseCheck, redrawHint, issuesOf, judgeLevel, levelBrief, LEVELS, stepFocus, LEVEL_NAMES, parseAxes, parseBriefs, buildImageBriefPrompt, buildSystemPrompt, IMAGE_BRIEF_RULES, KIND_LABEL, parseScore, PROCREATE_GUIDE, PROCREATE_PREAMBLE, PROMPTS } from '../../js/steps.js';
 
 test('markdown: everything is escaped, only whitelisted tags come back', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[a](javascript:alert(1)) "q" \'s\'');
@@ -491,4 +491,37 @@ test('피드백 프롬프트는 그림 실력 팁과 Procreate 꿀팁을 둘 다
   for (const h of ['흔들리는 항목', '잘 지킨 항목', '다음에 의식할 규칙']) assert.ok(asks.ownCheck.includes(`## ${h}`)); // e2e가 보는 세 제목
   assert.ok(buildSystemPrompt({ goal: '', styleSheet: '', level: null }, 3).includes(app)); // 원칙에도 있다
   assert.ok(PROCREATE_GUIDE.includes('Procreate 꿀팁'));
+});
+
+test('그린 방식: 진단·시험 프롬프트에 방식 줄이 들어가고(트레이싱은 근거가 약하다고 적게), 모르는 값이면 줄이 없다', () => {
+  assert.deepEqual(Object.keys(METHODS), ['side', 'trace', 'memory']);
+  for (const [kind, make] of [['diagnosis', (m) => PROMPTS.diagnosis({ sheet: '', method: m })], ['exam', (m) => PROMPTS.exam({ sheet: '', from: '기초', to: '숙련', method: m })]]) {
+    assert.match(make('trace'), /그린 방식: 깔고 따라 그림 \(트레이싱\)\. 원본을 아래 레이어에 깔고 투명도를 낮춰/, kind);
+    assert.match(make('trace'), /트레이싱이라 근거가 약함/, kind);
+    assert.match(make('memory'), /그린 방식: 보지 않고 그림/, kind);
+    assert.ok(!/트레이싱이라|보지 않았으니|투명도/.test(make('side')) && make('side').includes('그린 방식: 옆에 띄워 보고 그림'), kind);
+    for (const bad of [undefined, '', '__proto__', 'constructor', ['trace']]) assert.ok(!make(bad).includes('그린 방식'), `${kind}: ${String(bad)}`);
+  }
+  assert.match(PROMPTS.diagnosis({ sheet: '' }), /수준을 재려고/); // fake LLM이 보는 문구는 그대로
+  assert.match(PROMPTS.exam({ sheet: '', from: '기초', to: '숙련' }), /졸업 시험 원본/);
+});
+
+test('parseBackup: 기록의 그린 방식(method)은 아는 값만 살린다 (배열·객체·모르는 값은 버린다)', () => {
+  const rec = (method) => ({ id: 'r1', projectId: 'p1', step: 6, kind: 'exam', text: '', prompt: '', imageIds: [], meta: { exam: true, method }, model: 'm', createdAt: 1 });
+  const read = (method) => parseBackup(JSON.stringify({ app: 'drawing-coach', version: 1, connections: [], projects: [{ id: 'p1', name: 'P', step: 1, createdAt: 1, updatedAt: 1 }], images: [], records: [rec(method)] })).records[0].meta.method;
+  assert.equal(read('trace'), 'trace');
+  assert.equal(read('memory'), 'memory');
+  for (const bad of [['trace'], { trace: 1 }, 'tracing', '__proto__', 'constructor', 7, null, true]) assert.equal(read(bad), undefined, JSON.stringify(bad));
+});
+
+test('합격·졸업 작품은 그린 방식과 무관하다 (트레이싱이어도 같은 점수면 같은 결과, 태그만 다르다)', () => {
+  const axes = Object.fromEntries(AXIS_KEYS.map((k) => [k, 8]));
+  const mk = (id, method) => ({ id, kind: 'exam', createdAt: 1, meta: { from: '기초', target: '숙련', axes, ...(method && { method }) } });
+  const same = examVerdict(axes, '기초');
+  assert.equal(same.pass, true);
+  for (const method of [undefined, 'side', 'trace', 'memory', ['trace'], '__proto__']) {
+    const works = graduationWorks({ level: { start: '기초', current: '숙련' } }, [mk('x', method)]);
+    assert.equal(works.length, 1, String(method));
+    assert.deepEqual(works[0].verdict, same, String(method));
+  }
 });
