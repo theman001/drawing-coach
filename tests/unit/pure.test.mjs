@@ -362,14 +362,14 @@ test('courseScore: 이 수준에서(since 이후) 받은 모작·변주 점수 �
 
 test('examVerdict: 합격 = 종합이 합격선 이상 + 두 축 모두 합격선-2 이상, 한 축만 높아서 통과하지 못한다', () => {
   const axes = (a, b) => ({ ...Object.fromEntries(Object.keys(AXES.repro.items).map((k) => [k, a])), ...Object.fromEntries(Object.keys(AXES.basic.items).map((k) => [k, b])) });
-  assert.deepEqual(GRAD, { 기초: 6, 숙련: 7, 응용: 8 });
-  assert.equal(examVerdict(axes(6, 6), '기초').pass, true);
-  assert.equal(examVerdict(axes(5, 5), '기초').pass, false);
-  assert.match(examVerdict(axes(5, 5), '기초').reason, /종합이 합격선 6점에 못 미쳤/);
-  const lopsided = examVerdict(axes(10, 3), '기초'); // 종합 7.2지만 기본기가 4 미만
-  assert.deepEqual([lopsided.overall, lopsided.pass], [7.2, false]);
-  assert.match(lopsided.reason, /기본기는 합격선 6점보다 2점 넘게/);
-  assert.equal(examVerdict(axes(10, 4), '기초').pass, true); // 정확히 합격선-2는 통과
+  assert.deepEqual(GRAD, { 기초: 4, 숙련: 6, 응용: 8 }); // 다음 수준 구간의 시작 점수 (levelIndex)
+  assert.equal(examVerdict(axes(4, 4), '기초').pass, true);
+  assert.equal(examVerdict(axes(3, 3), '기초').pass, false);
+  assert.match(examVerdict(axes(3, 3), '기초').reason, /종합이 합격선 4점에 못 미쳤/);
+  const lopsided = examVerdict(axes(10, 1), '기초'); // 종합 6.4지만 기본기가 2 미만
+  assert.deepEqual([lopsided.overall, lopsided.pass], [6.4, false]);
+  assert.match(lopsided.reason, /기본기는 합격선 4점보다 2점 넘게/);
+  assert.equal(examVerdict(axes(10, 2), '기초').pass, true); // 정확히 합격선-2는 통과
   assert.equal(examVerdict(axes(9, 9), '완성'), null); // 완성은 졸업이 없다
   assert.equal(examVerdict({}, '기초'), null);
 });
@@ -383,7 +383,7 @@ test('examState: 수준 없음 null, 완성 top, 점수 3장 평균이 합격선
   assert.equal(examState(lv(), few).eligible, false); // 3장 미만
   const three = [...few, rec('copyFeedback', 6, 220), rec('copyFeedback', 1, 50)]; // 50은 수준 시작(100) 전이라 안 센다
   const st = examState(lv(), three);
-  assert.deepEqual([st.to, st.line, st.course.n, st.eligible, st.pending], ['숙련', 6, 3, true, null]);
+  assert.deepEqual([st.to, st.line, st.need, st.course.n, st.eligible, st.pending], ['숙련', 4, 6, 3, true, null]); // 합격선 4, 응시 기준 6
   assert.equal(examState(lv({ current: '숙련' }), three).eligible, true); // 평균 7.33 ≥ 7
   assert.equal(examState(lv({ current: '응용' }), three).eligible, false); // 8점 필요
   const pass = { id: 'e1', kind: 'exam', createdAt: 300, meta: { from: '기초', target: '숙련', axes: full } };
@@ -514,7 +514,7 @@ test('parseBackup: 기록의 그린 방식(method)은 아는 값만 살린다 (�
   for (const bad of [['trace'], { trace: 1 }, 'tracing', '__proto__', 'constructor', 7, null, true]) assert.equal(read(bad), undefined, JSON.stringify(bad));
 });
 
-test('합격·졸업 작품은 그린 방식과 무관하다 (트레이싱이어도 같은 점수면 같은 결과, 태그만 다르다)', () => {
+test('합격·졸업 작품: 트레이싱만 재현도가 할인되고, 다른 방식(모르는 값 포함)은 같은 결과', () => {
   const axes = Object.fromEntries(AXIS_KEYS.map((k) => [k, 8]));
   const mk = (id, method) => ({ id, kind: 'exam', createdAt: 1, meta: { from: '기초', target: '숙련', axes, ...(method && { method }) } });
   const same = examVerdict(axes, '기초');
@@ -522,7 +522,7 @@ test('합격·졸업 작품은 그린 방식과 무관하다 (트레이싱이어
   for (const method of [undefined, 'side', 'trace', 'memory', ['trace'], '__proto__']) {
     const works = graduationWorks({ level: { start: '기초', current: '숙련' } }, [mk('x', method)]);
     assert.equal(works.length, 1, String(method));
-    assert.deepEqual(works[0].verdict, same, String(method));
+    assert.deepEqual(works[0].verdict, method === 'trace' ? { ...same, repro: 6, overall: 6.8 } : same, String(method));
   }
 });
 
@@ -540,7 +540,7 @@ test('growthBrief: 수준·승급·측정 추이·항목 변화·점수·반복 
   const b = growthBrief(project, recs);
   assert.match(b, /^## 이 학습자의 성장 기록/);
   assert.match(b, /수준: 시작 기초 → 현재 숙련\. 승급: 기초→숙련\(12\.10\)/);
-  assert.match(b, /12\.1 진단\(트레이싱\) 재현도 3\.7·기본기 4·종합 3\.8 \/ 12\.10 졸업 시험 재현도 5·기본기 6·종합 5\.4/); // 방식 태그와 앱이 계산한 점수
+  assert.match(b, /12\.1 진단\(트레이싱\) 재현도 1\.7·기본기 4·종합 2\.6 \/ 12\.10 졸업 시험 재현도 5·기본기 6·종합 5\.4/); // 방식 태그와 앱이 계산한 점수 (트레이싱은 재현도 −2)
   assert.match(b, /가장 낮은 항목: 질감·브러시 2, 구도 4/);
   assert.match(b, /오른 항목: .*\+2/); // 처음 대비
   assert.match(b, /그대로이거나 내려간 항목: 질감·브러시 0/);

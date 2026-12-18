@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP } from '../llm.js';
 import { md } from '../markdown.js';
-import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
+import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, perDrawing, scoreOf, TRACE_PENALTY, traceNote, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { levelCard, measured, radars } from './level.js';
 import { firstOpenStep, nextFix } from './projects.js';
@@ -41,11 +41,13 @@ export async function projectView([id, stepStr], ctx) {
   const copyScored = ofKind('copyFeedback').filter((r) => Number.isFinite(r.meta?.score)); // 모작 피드백의 점수 (옛 기록엔 없다)
   const stats = {
     copyCount: ofKind('copyFeedback').length,
-    copyHigh: copyScored.filter((r) => r.meta.score >= 7).length,
+    copyHigh: perDrawing(copyScored).filter((r) => scoreOf(r) >= 7).length, // 같은 그림은 한 장, 트레이싱은 할인
     drillAssignCount: ofKind('drillAssign').length,
     drillCheckCount: ofKind('drillCheck').length,
-    highScores: scored.filter((r) => r.meta.score >= 7).length,
+    highScores: perDrawing(scored).filter((r) => scoreOf(r) >= 7).length,
   };
+  // 처음 채점된 진단이 수준을 정한 뒤(또는 승급한 뒤)의 진단은 측정만 남긴다
+  const levelLocked = recs.some((r) => r.kind === 'diagnosis' && judgeLevel(r.meta?.axes)) || !!project.level?.history?.length;
 
   const save = (patch = {}) => put('projects', Object.assign(project, patch, { updatedAt: Date.now() }));
   // steps 1 and 2 complete themselves from data
@@ -159,21 +161,20 @@ export async function projectView([id, stepStr], ctx) {
         reply = await callLLM(conn, { system: buildSystemPrompt(project, n, { guide: !chat, records: recs }), text, images: sent.map((i) => i.blob) }, { onDelta, session: session || undefined });
       }
       if (kind === 'varyScore' || kind === 'copyFeedback') meta.score = parseScore(reply) ?? undefined;
-      let levelPatch; // 진단: 열 항목을 읽으면 기록에 점수를 남기고 수준을 정한다 (못 읽으면 기록만 남고 수준은 그대로)
+      let levelPatch; // 진단: 열 항목을 읽으면 기록에 점수를 남긴다. 수준은 처음 채점된 진단만 정한다 (다시 진단해서 수준을 굴리거나 시험을 건너뛰지 못하게)
       if (kind === 'diagnosis') {
         delete meta.axes; delete meta.score;
         const axes = parseAxes(reply);
-        const j = judgeLevel(axes);
-        if (j) { // 승급한 적이 있으면 시작 수준과 기록은 그대로 두고 지금 수준만 다시 정한다
-          const old = project.level;
+        const j = judgeLevel(axes, meta.method);
+        if (j) {
           meta.axes = axes; meta.score = j.overall;
-          levelPatch = { level: { start: old?.history?.length ? old.start : j.level, current: j.level, diagnosed: true, at: Date.now(), history: old?.history ?? [] } };
+          if (!levelLocked) levelPatch = { level: { start: j.level, current: j.level, diagnosed: true, at: Date.now(), history: [] } };
         }
       }
       if (kind === 'exam') { // 합격은 저장하지 않고 axes와 합격선에서 다시 계산한다 (examVerdict)
         delete meta.axes; delete meta.score;
         const axes = parseAxes(reply);
-        const v = examVerdict(axes, meta.from);
+        const v = examVerdict(axes, meta.from, meta.method);
         if (v) { meta.axes = axes; meta.score = v.overall; }
       }
       await save(nextChat ? { session: { connId: conn.id, base: conn.baseUrl || '', model: conn.model, id: nextChat, at: Date.now(), start: chatStart } } : undefined); // before the record: if this fails, the rollback below leaves no record pointing at a deleted image
@@ -207,7 +208,7 @@ export async function projectView([id, stepStr], ctx) {
   const sheetWarning = () => !project.styleSheet?.trim() &&
     h('p', { class: 'hint warn' }, '아직 스타일 시트가 없어서 코치가 기준 없이 봐요. ', h('a', { href: `#/project/${id}/2` }, '2단계에서 저장'), '하는 걸 추천해요.');
 
-  /** 2단계: 진단 그림을 만들고(AI), 한 번 따라 그려 올리면 두 축으로 채점해 시작 수준을 추정한다. */
+  /** 2단계: 진단 그림을 만들고(AI), 한 번 따라 그려 올리면 두 축으로 채점해 시작 수준을 추정한다. 수준이 정해진 뒤의 진단은 측정만 한다. */
   function diagnosisBox() {
     if (!project.styleSheet?.trim()) return section('수준 진단', h('p', { class: 'hint' }, '스타일 시트를 저장하면 진단 그림을 만들 수 있어요.'));
     const imgRec = recs.find((r) => r.kind === 'practiceImage' && r.meta?.diag);
@@ -218,6 +219,7 @@ export async function projectView([id, stepStr], ctx) {
     method.value = METHOD_DEFAULT;
     return section('수준 진단',
       h('p', { class: 'muted' }, '스타일 시트의 규칙이 또렷이 보이는 쉬운 그림을 AI가 한 장 만들어요. 한 번 따라 그려 올리면 그림체 재현도와 드로잉 기본기를 채점하고 시작 수준을 추정해요. 한 장만 보는 추정이라 틀릴 수 있고, 오른쪽 "내 실력"에서 직접 바꿀 수 있어요.'),
+      levelLocked && h('p', { class: 'hint' }, '이미 수준이 있어요. 다시 진단하면 측정 기록만 남고, 수준은 오른쪽 "내 실력"에서 직접 바꿔요.'),
       h('div', { class: 'pair' },
         h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '① 진단 그림 만들기')),
           original && h('div', { class: 'thumbs' }, thumb(original, '진단 그림')),
@@ -252,15 +254,15 @@ export async function projectView([id, stepStr], ctx) {
     if (st.top) return section('졸업 시험', h('p', { class: 'muted' }, '완성은 가장 높은 수준이라 졸업 시험이 없어요.'));
     const from = project.level.current;
     const head = [
-      h('p', { class: 'muted' }, `${from} → ${st.to} 졸업 시험이에요. 합격선은 종합 ${st.line}점이고, 재현도·기본기 둘 다 ${st.line - 2}점 이상이어야 해요. 코스 점수(이 수준에서 받은 모작·변주 점수 최근 3장 평균)가 ${st.line}점 이상인 동안에는 몇 번이든 다시 볼 수 있어요.`),
-      h('p', { class: 'small' }, `코스 점수: ${st.course.n ? `최근 ${st.course.n}장 평균 ${st.course.avg.toFixed(1)}점` : '아직 없어요'} (필요 ${st.line}점, 3장 이상)`)];
+      h('p', { class: 'muted' }, `${from} → ${st.to} 졸업 시험이에요. 합격선은 종합 ${st.line}점(${st.to} 수준의 시작 점수)이고, 재현도·기본기 둘 다 ${st.line - 2}점 이상이어야 해요. 트레이싱으로 그리면 재현도에서 ${TRACE_PENALTY}점을 빼요. 코스 점수(이 수준에서 받은 모작·변주 점수 최근 3장 평균, 같은 그림은 한 장)가 ${st.need}점 이상인 동안에는 몇 번이든 다시 볼 수 있어요.`),
+      h('p', { class: 'small' }, `코스 점수: ${st.course.n ? `최근 ${st.course.n}장 평균 ${st.course.avg.toFixed(1)}점` : '아직 없어요'} (필요 ${st.need}점, 3장 이상)`)];
     if (st.pending) return section('졸업 시험', ...head,
       h('div', { class: 'exam-pass' },
         h('p', {}, h('strong', {}, '합격했어요!'), ` ${st.to} 수준으로 올라갈까요? 지금 올라가지 않아도 합격한 시험은 졸업 작품으로 남아요.`),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: () => promote(st.pending) }, `${st.to} 수준으로 올라가기`))));
     if (!st.eligible) return section('졸업 시험', ...head, h('p', { class: 'hint' }, st.course.n < 3
       ? `모작·변주 점수가 ${3 - st.course.n}장 더 필요해요. (3단계 모작 피드백, 5단계 일치도 채점)`
-      : `평균이 ${st.line}점에 닿으면 응시할 수 있어요. 3·5단계에서 점수를 더 올려 봐요.`));
+      : `평균이 ${st.need}점에 닿으면 응시할 수 있어요. 3·5단계에서 점수를 더 올려 봐요.`));
     const used = new Set(recs.filter((r) => r.kind === 'exam' && r.meta?.axes).map((r) => r.meta.originalId)); // 채점이 끝난 시험은 그 그림을 다시 못 쓴다 (다시 보려면 새 그림)
     const imgRec = recs.find((r) => r.kind === 'practiceImage' && r.meta?.exam && r.meta.target === st.to && !used.has(r.imageIds?.[0]));
     const original = imgRec && imgById.get(imgRec.imageIds?.[0]);
@@ -605,8 +607,9 @@ export async function projectView([id, stepStr], ctx) {
     const imgs = (r.imageIds || []).map((x) => imgById.get(x)).filter(Boolean);
     const score = r.meta?.score;
     const fix = r.kind === 'copyFeedback' && nextFix(r.text);
-    const judged = r.kind === 'diagnosis' && judgeLevel(r.meta?.axes);
-    const verdict = r.kind === 'exam' && examVerdict(r.meta?.axes, r.meta?.from);
+    const judged = r.kind === 'diagnosis' && judgeLevel(r.meta?.axes, r.meta?.method);
+    const verdict = r.kind === 'exam' && examVerdict(r.meta?.axes, r.meta?.from, r.meta?.method);
+    const traced = traceNote(r.meta?.method); // 점수·판정에 트레이싱 할인이 들어갔다는 표시
     return h('article', { class: 'record', 'data-kind': r.kind },
       h('header', { class: 'record-head' },
         h('span', { class: 'badge accent' }, KIND_LABEL[r.kind] || r.kind, FEEDBACK_KINDS.includes(r.kind) && ` #${numOf(r)}`),
@@ -620,16 +623,17 @@ export async function projectView([id, stepStr], ctx) {
         r.model && h('span', { class: 'muted small' }, r.model)),
       imgs.length > 0 && h('div', { class: 'thumbs small' }, imgs.map((img) => thumb(img, img.kind === 'ref' ? '레퍼런스' : img.kind === 'gen' ? 'AI가 만든 연습 그림' : '내 그림'))),
       Number.isFinite(score) && h('p', { class: 'score-big' }, h('strong', {}, score), h('span', {}, '/ 10')),
+      Number.isFinite(score) && traced && (r.kind === 'copyFeedback' || r.kind === 'varyScore') && h('p', { class: 'small muted' }, `트레이싱이라 코스 점수에는 ${scoreOf(r)}점으로 들어가요.`),
       r.kind === 'practiceImage'
         ? [h('p', { class: 'muted small' }, 'AI가 만든 그림이에요. 따라 그리는 재료로만 쓰고, 그림체는 레퍼런스와 스타일 시트를 기준으로 봐요.'),
            h('details', { class: 'brief' }, h('summary', {}, '이미지 지시문 보기'), md(r.text))]
         : body(r),
       r.kind === 'exam' && (verdict
-        ? [h('p', { class: 'small muted' }, `종합 ${verdict.overall} (합격선 ${verdict.line}) · 재현도 ${verdict.repro} · 기본기 ${verdict.basic}${verdict.reason ? ` — ${verdict.reason}` : ''}`),
+        ? [h('p', { class: 'small muted' }, `종합 ${verdict.overall} (합격선 ${verdict.line}) · 재현도 ${verdict.repro} · 기본기 ${verdict.basic}${traced ? ` (${traced})` : ''}${verdict.reason ? ` — ${verdict.reason}` : ''}`),
            h('div', { class: 'exam-charts' }, radars(r, allMeasured.find((m) => m.createdAt < r.createdAt)))]
         : h('p', { class: 'hint warn' }, '열 항목 점수를 읽지 못했어요. "다시 받기"를 눌러 주세요. (시험 그림은 아직 쓰이지 않았어요)')),
       r.kind === 'diagnosis' && (judged
-        ? h('p', { class: 'small muted' }, `추정 수준 ${judged.level} · 재현도 ${judged.repro} · 기본기 ${judged.basic}`)
+        ? h('p', { class: 'small muted' }, `추정 수준 ${judged.level} · 재현도 ${judged.repro} · 기본기 ${judged.basic}${traced ? ` (${traced})` : ''}`)
         : h('p', { class: 'hint warn' }, '열 항목 점수를 읽지 못했어요. "다시 받기"를 누르거나, 오른쪽 "내 실력"에서 수준을 직접 골라 주세요.')),
       fix && h('div', { class: 'fix-band' }, h('strong', {}, '다음에 고칠 것'), h('span', { class: 'hl' }, fix)),
       h('div', { class: 'row record-actions' },
@@ -638,7 +642,7 @@ export async function projectView([id, stepStr], ctx) {
           toast('스타일 시트로 저장했어요! 위 편집창에서 다듬을 수 있어요.', 'success');
           ctx.refresh();
         } }, '이 결과를 스타일 시트로 사용'),
-        r.prompt && !(r.kind === 'exam' && r.meta?.axes) && h('button', { type: 'button', class: 'btn', onclick: () => retry(r) }, r.kind === 'practiceImage' ? '다시 만들기' : '다시 받기'), // 채점된 시험은 다시 돌려 점수를 바꾸지 못하게
+        r.prompt && !((r.kind === 'exam' || r.kind === 'diagnosis') && r.meta?.axes) && h('button', { type: 'button', class: 'btn', onclick: () => retry(r) }, r.kind === 'practiceImage' ? '다시 만들기' : '다시 받기'), // 채점된 시험·진단은 다시 돌려 점수를 바꾸지 못하게
         h('button', { type: 'button', class: 'btn danger', onclick: () => removeRecord(r) }, '삭제')));
   };
   // 같은 종류의 피드백은 가장 최근 것만 펼치고 나머지는 한 줄로 접는다.
@@ -780,6 +784,8 @@ export async function projectView([id, stepStr], ctx) {
       h('div', { class: 'step-main' }, ...WORK[step.key]().filter(Boolean), records_),
       h('aside', { class: 'step-aside' }, coachNote, levelCard({ project, records: recs, exam: examState(project, recs), step: n, refresh: ctx.refresh, onPromote: promote, onPick: async (name) => {
         const old = project.level;
+        if (old?.current === name) return toast(`이미 ${name} 수준이에요.`);
+        if (old && !confirm(`${name} 수준으로 바꿀까요?\n${name} 수준의 코스 점수(모작·변주 점수)는 처음부터 다시 쌓여요.`)) return;
         await save({ level: { start: old?.start ?? name, current: name, diagnosed: false, at: Date.now(), history: old?.history ?? [] } });
         toast(`수준을 ${name}${toward(name)} 바꿨어요.`, 'success');
         ctx.refresh();
