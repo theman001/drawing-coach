@@ -283,8 +283,8 @@ test('OpenAI: 세션 옵션이 없으면(그림 지시문·연결 테스트) 기
 });
 
 // ---------- 보안 점검 반영 (OpenAI) ----------
-test('OpenAI: 이어 갈 수 없는 id(previous_response_not_found·previous_response_not_persisted)만 새 대화로 다시 보낸다. context_length_exceeded·이미지 오류(400)는 다시 보내지 않는다', async () => {
-  for (const [code, message] of [['context_length_exceeded', 'Input too long'], ['invalid_value', "Invalid 'input[0].content[0].image_url'."], [undefined, 'bad']]) {
+test('OpenAI: 이미지 오류·이름 없는 400은 새 대화로 다시 보내지 않는다 (context_length_exceeded는 track-c.test.mjs)', async () => {
+  for (const [code, message] of [['invalid_value', "Invalid 'input[0].content[0].image_url'."], [undefined, 'bad']]) {
     const { sent } = await withFetch([json({ error: { message, type: 'invalid_request_error', code } }, 400)], async () => {
       await assert.rejects(callLLM(oai(), { text: 'q' }, { session: sess({ previousId: 'resp_A', onReset: () => assert.fail('알리면 안 돼요') }) }));
     });
@@ -293,7 +293,7 @@ test('OpenAI: 이어 갈 수 없는 id(previous_response_not_found·previous_res
 });
 
 test('OpenAI 스트림 오류의 문자열 code도 분류한다 (한도·키·길이는 서버 장애가 아니다)', async () => {
-  for (const [code, want] of [['rate_limit_exceeded', 'rate_limit'], ['insufficient_quota', 'rate_limit'], ['invalid_api_key', 'auth'], ['context_length_exceeded', 'bad_request'], ['server_error', 'server']]) {
+  for (const [code, want] of [['rate_limit_exceeded', 'rate_limit'], ['insufficient_quota', 'rate_limit'], ['invalid_api_key', 'auth'], ['context_length_exceeded', 'context'], ['server_error', 'server']]) {
     await withFetch([oEvents([{ type: 'response.created', response: { id: 'resp_x' } }, { type: 'error', code, message: 'm' }])], async () => {
       await assert.rejects(callLLM(oai(), { text: 'q' }, { onDelta: () => {}, session: sess() }), (e) => e.code === want, code);
     });

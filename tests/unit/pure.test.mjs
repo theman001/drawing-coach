@@ -129,7 +129,7 @@ test('parseBackup validates and whitelists', () => {
 
 test('이미지 지시문 프롬프트: 스타일 시트·목표를 담고, 코치 대화용 "그림을 생성하지 않는다" 원칙은 섞지 않는다', () => {
   const p = { goal: '동화풍 캐릭터', styleDesc: '', styleSheet: '| 항목 | 규칙 |\n| 비율 | 1:5 |', mySheet: '' };
-  for (const n of [4, 5]) {
+  for (const n of [3, 4]) { // 5단계(변주 소재)는 그림체를 빼는 예외: track-d.test.mjs
     const sys = buildImageBriefPrompt(p, n);
     assert.ok(sys.includes('| 비율 | 1:5 |') && sys.includes('동화풍 캐릭터'));
     assert.ok(sys.includes(IMAGE_BRIEF_RULES) && !sys.includes('그림을 생성하거나'));
@@ -362,14 +362,14 @@ test('courseScore: 이 수준에서(since 이후) 받은 모작·변주 점수 �
 
 test('examVerdict: 합격 = 종합이 합격선 이상 + 두 축 모두 합격선-2 이상, 한 축만 높아서 통과하지 못한다', () => {
   const axes = (a, b) => ({ ...Object.fromEntries(Object.keys(AXES.repro.items).map((k) => [k, a])), ...Object.fromEntries(Object.keys(AXES.basic.items).map((k) => [k, b])) });
-  assert.deepEqual(GRAD, { 기초: 6, 숙련: 7, 응용: 8 });
-  assert.equal(examVerdict(axes(6, 6), '기초').pass, true);
-  assert.equal(examVerdict(axes(5, 5), '기초').pass, false);
-  assert.match(examVerdict(axes(5, 5), '기초').reason, /종합이 합격선 6점에 못 미쳤/);
-  const lopsided = examVerdict(axes(10, 3), '기초'); // 종합 7.2지만 기본기가 4 미만
-  assert.deepEqual([lopsided.overall, lopsided.pass], [7.2, false]);
-  assert.match(lopsided.reason, /기본기는 합격선 6점보다 2점 넘게/);
-  assert.equal(examVerdict(axes(10, 4), '기초').pass, true); // 정확히 합격선-2는 통과
+  assert.deepEqual(GRAD, { 기초: 4, 숙련: 6, 응용: 8 }); // 다음 수준 구간의 시작 점수 (levelIndex)
+  assert.equal(examVerdict(axes(4, 4), '기초').pass, true);
+  assert.equal(examVerdict(axes(3, 3), '기초').pass, false);
+  assert.match(examVerdict(axes(3, 3), '기초').reason, /종합이 합격선 4점에 못 미쳤/);
+  const lopsided = examVerdict(axes(10, 1), '기초'); // 종합 6.4지만 기본기가 2 미만
+  assert.deepEqual([lopsided.overall, lopsided.pass], [6.4, false]);
+  assert.match(lopsided.reason, /기본기는 합격선 4점보다 2점 넘게/);
+  assert.equal(examVerdict(axes(10, 2), '기초').pass, true); // 정확히 합격선-2는 통과
   assert.equal(examVerdict(axes(9, 9), '완성'), null); // 완성은 졸업이 없다
   assert.equal(examVerdict({}, '기초'), null);
 });
@@ -383,7 +383,7 @@ test('examState: 수준 없음 null, 완성 top, 점수 3장 평균이 합격선
   assert.equal(examState(lv(), few).eligible, false); // 3장 미만
   const three = [...few, rec('copyFeedback', 6, 220), rec('copyFeedback', 1, 50)]; // 50은 수준 시작(100) 전이라 안 센다
   const st = examState(lv(), three);
-  assert.deepEqual([st.to, st.line, st.course.n, st.eligible, st.pending], ['숙련', 6, 3, true, null]);
+  assert.deepEqual([st.to, st.line, st.need, st.course.n, st.eligible, st.pending], ['숙련', 4, 6, 3, true, null]); // 합격선 4, 응시 기준 6
   assert.equal(examState(lv({ current: '숙련' }), three).eligible, true); // 평균 7.33 ≥ 7
   assert.equal(examState(lv({ current: '응용' }), three).eligible, false); // 8점 필요
   const pass = { id: 'e1', kind: 'exam', createdAt: 300, meta: { from: '기초', target: '숙련', axes: full } };
@@ -411,6 +411,8 @@ test('백업: 승급 기록과 졸업 시험 메타도 화이트리스트로만'
   assert.deepEqual([many.length, many[0].at, many.at(-1).at], [10, 40, 49]); // 최근 10개를 남긴다
   assert.equal(mk({ start: '기초', current: '숙련', history: [{ from: '기초', to: '숙련', examId: 'nope' }] }, {}).projects[0].level.history.length, 0); // 없는 시험 기록을 가리키는 승급 기록은 버린다
   assert.equal(mk({ start: '기초', current: '숙련' }, { from: '입문', target: '??' }).records[0].meta.from, undefined);
+  assert.equal(mk({ start: '기초', current: '숙련' }, { part: 'vary' }).records[0].meta.part, 'vary'); // 졸업 시험 2부 표시
+  assert.equal(mk({ start: '기초', current: '숙련' }, { part: '<x>' }).records[0].meta.part, undefined); // 모르는 값은 버린다 (따라 그리기로 읽힌다)
 });
 
 test('백업: 수준과 진단 점수는 화이트리스트로만 살아남는다', () => {
@@ -432,21 +434,57 @@ test('백업: 수준과 진단 점수는 화이트리스트로만 살아남는�
   assert.equal(mk({}, { axes: [1, 2, 3] }).records[0].meta.axes, undefined);
 });
 
-test('graduationWorks: 시작 수준부터 현재 수준까지 합격한 시험만, 수준마다 하나 (승급에 쓴 시험 우선)', () => {
+test('graduationWorks: 시작 수준부터 현재 수준까지 합격한 시험만, 수준마다 하나 (승급에 쓴 시험 우선), 숙련·응용은 2부 변주까지', () => {
   const axes = (v) => Object.fromEntries(AXIS_KEYS.map((k) => [k, v]));
   const exam = (id, from, v, at) => ({ id, kind: 'exam', createdAt: at, meta: { from, axes: axes(v) } });
-  const recs = [exam('a', '기초', 7, 1), exam('a2', '기초', 8, 2), exam('b', '숙련', 6, 3), exam('c', '숙련', 8, 4), exam('d', '응용', 9, 5)]; // d: 응용 시험에 합격했지만 아직 승급 전
+  const vary = (id, from, v, at) => ({ id, kind: 'exam', createdAt: at, meta: { from, part: 'vary', axes: axes(v) } });
+  const up = (from, to, examId, at) => ({ from, to, examId, at });
+  const recs = [exam('a', '기초', 7, 1), exam('a2', '기초', 8, 2), exam('b', '숙련', 6, 3), exam('c', '숙련', 8, 4), vary('cv', '숙련', 8, 5), exam('d', '응용', 9, 6)]; // d: 응용 1부만 합격
+  const H = [up('기초', '숙련', 'a', 3), up('숙련', '응용', 'c', 5)];
   const lv = (start, current, history = []) => ({ level: { start, current, history } });
-  const names = (p, list = recs) => graduationWorks(p, list).map((w) => `${w.level}:${w.record.id}`);
+  const names = (p, list = recs) => graduationWorks(p, list).map((w) => `${w.level}:${w.record.id}${w.vary ? `+${w.vary.record.id}` : ''}`);
+  const without = (id) => recs.filter((r) => r.id !== id);
 
-  assert.deepEqual(names(lv('기초', '응용', [{ from: '기초', to: '숙련', examId: 'a' }])), ['기초:a', '숙련:c', '응용:d']); // 승급에 쓴 a, 불합격 b는 제외, 승급 전 합격작 d는 확정
-  assert.deepEqual(names(lv('기초', '응용', [{ from: '기초', to: '숙련', examId: 'a' }]), recs.slice(0, 4)), ['기초:a', '숙련:c']); // 응용 합격작이 없으면 직전까지
-  assert.deepEqual(names(lv('숙련', '응용')), ['숙련:c', '응용:d']); // 숙련 시작이면 기초 졸업작은 없다
-  assert.deepEqual(names(lv('기초', '기초')), ['기초:a2']); // 승급 전이라도 합격작은 확정 (이력 없으면 최근 합격작)
-  assert.deepEqual(names(lv('기초', '숙련')), ['기초:a2', '숙련:c']);
+  assert.deepEqual(names(lv('기초', '응용', H)), ['기초:a', '숙련:c+cv']); // 승급에 쓴 a·c, 응용은 2부 전이라 아직 없다
+  assert.deepEqual(names(lv('기초', '응용', H), [...recs, vary('dv', '응용', 9, 7)]), ['기초:a', '숙련:c+cv', '응용:d+dv']); // 두 부분이 다 붙으면 승급 전에도 확정
+  assert.deepEqual(names(lv('기초', '응용', H), [...recs, vary('late', '숙련', 9, 9)]), ['기초:a', '숙련:c+cv']); // 승급 뒤의 변주는 그 수준 작품이 아니다
+  assert.deepEqual(names(lv('숙련', '응용', H), without('cv')), ['숙련:c']); // 변주가 생기기 전의 옛 승급은 따라 그리기만으로 남는다
+  assert.deepEqual(names(lv('기초', '기초')), ['기초:a2']); // 기초는 따라 그리기만. 승급 전이라도 합격작은 확정 (이력 없으면 최근 합격작)
+  assert.deepEqual(names(lv('기초', '숙련')), ['기초:a2', '숙련:c+cv']);
+  assert.deepEqual(names(lv('기초', '숙련'), without('cv')), ['기초:a2']); // 승급 전 숙련은 2부까지 붙어야 작품
   assert.deepEqual(graduationWorks({}, recs), []); // 수준을 모르면 없다
   assert.deepEqual(graduationWorks(lv('가짜', '기초'), recs), []); // 알 수 없는 수준 이름
   assert.deepEqual(graduationWorks({ level: { start: '응용', current: '완성' } }, [exam('e', '완성', 10, 6)]), []); // 완성에는 졸업이 없다
+});
+
+test('examState 2부 변주: 기초는 따라 그리기만, 숙련·응용은 두 부분 모두 이번 회차에 합격해야 pending(따라 그리기 기록)', () => {
+  const axes = (v) => Object.fromEntries(AXIS_KEYS.map((k) => [k, v]));
+  const score = (id, at) => ({ id, kind: 'copyFeedback', createdAt: at, imageIds: [id], meta: { score: 9 } });
+  const course = [score('s1', 11), score('s2', 12), score('s3', 13)];
+  const exam = (id, from, target, at, part) => ({ id, kind: 'exam', createdAt: at, meta: { from, target, axes: axes(9), ...(part && { part }) } });
+  const p = (current) => ({ level: { start: '기초', current, at: 10, history: [] } });
+  assert.deepEqual(Object.keys(examState(p('기초'), course).parts), ['copy']);
+  assert.equal(examState(p('기초'), [...course, exam('e1', '기초', '숙련', 20)]).pending.id, 'e1');
+  const st = examState(p('숙련'), [...course, exam('e2', '숙련', '응용', 20)]);
+  assert.deepEqual([st.parts.copy.id, st.parts.vary, st.pending], ['e2', null, null]); // 1부만 붙었다
+  assert.equal(examState(p('숙련'), [...course, exam('e2', '숙련', '응용', 20), exam('v2', '숙련', '응용', 21, 'vary')]).pending.id, 'e2');
+  assert.equal(examState(p('숙련'), [...course, exam('e2', '숙련', '응용', 20), exam('v0', '숙련', '응용', 5, 'vary')]).pending, null); // 지난 회차의 변주는 안 친다
+  assert.equal(examState(p('응용'), [...course, exam('v3', '응용', '완성', 20, 'vary')]).parts.copy, null); // 변주만으로는 1부가 안 된다
+});
+
+test('변주 시험 프롬프트: 소재 그림은 그림체를 빼고, 채점은 열 항목 형식에 항목 뜻을 바꿔 알려 준다', () => {
+  const brief = PROMPTS.practiceImageExamVary({ to: '응용' });
+  assert.match(brief, /그림체는 입히지 마/);
+  assert.match(brief, new RegExp(LEVELS.find((l) => l.name === '응용').exam));
+  const p = { styleDesc: '그림체D', styleSheet: '시트S', goal: '목표G' };
+  const neutral = buildImageBriefPrompt(p, 6, { neutral: true });
+  assert.doesNotMatch(neutral, /그림체D|시트S/);
+  assert.match(buildImageBriefPrompt(p, 6), /시트S/); // 1부 시험 그림은 그대로 그림체로
+  const ask = PROMPTS.examVary({ sheet: '시트S', from: '숙련', to: '응용', method: 'side', refs: 2 });
+  assert.match(ask, /그 사이 2장은 이 그림체의 레퍼런스/);
+  assert.match(ask, /소재 그림과 그림체가 다른 건 당연하니 감점하지 마/);
+  assert.match(ask, /열 줄/);
+  assert.match(PROMPTS.examVary({ from: '숙련', to: '응용', refs: 0 }), /두 번째 이미지가 내 그림/);
 });
 
 test('진단·시험 그림 요청은 채점 열 항목을 전부 짚고, 글자·여러 컷을 막는다', () => {
@@ -514,7 +552,7 @@ test('parseBackup: 기록의 그린 방식(method)은 아는 값만 살린다 (�
   for (const bad of [['trace'], { trace: 1 }, 'tracing', '__proto__', 'constructor', 7, null, true]) assert.equal(read(bad), undefined, JSON.stringify(bad));
 });
 
-test('합격·졸업 작품은 그린 방식과 무관하다 (트레이싱이어도 같은 점수면 같은 결과, 태그만 다르다)', () => {
+test('합격·졸업 작품: 트레이싱만 재현도가 할인되고, 다른 방식(모르는 값 포함)은 같은 결과', () => {
   const axes = Object.fromEntries(AXIS_KEYS.map((k) => [k, 8]));
   const mk = (id, method) => ({ id, kind: 'exam', createdAt: 1, meta: { from: '기초', target: '숙련', axes, ...(method && { method }) } });
   const same = examVerdict(axes, '기초');
@@ -522,7 +560,7 @@ test('합격·졸업 작품은 그린 방식과 무관하다 (트레이싱이어
   for (const method of [undefined, 'side', 'trace', 'memory', ['trace'], '__proto__']) {
     const works = graduationWorks({ level: { start: '기초', current: '숙련' } }, [mk('x', method)]);
     assert.equal(works.length, 1, String(method));
-    assert.deepEqual(works[0].verdict, same, String(method));
+    assert.deepEqual(works[0].verdict, method === 'trace' ? { ...same, repro: 6, overall: 6.8 } : same, String(method));
   }
 });
 
@@ -540,7 +578,7 @@ test('growthBrief: 수준·승급·측정 추이·항목 변화·점수·반복 
   const b = growthBrief(project, recs);
   assert.match(b, /^## 이 학습자의 성장 기록/);
   assert.match(b, /수준: 시작 기초 → 현재 숙련\. 승급: 기초→숙련\(12\.10\)/);
-  assert.match(b, /12\.1 진단\(트레이싱\) 재현도 3\.7·기본기 4·종합 3\.8 \/ 12\.10 졸업 시험 재현도 5·기본기 6·종합 5\.4/); // 방식 태그와 앱이 계산한 점수
+  assert.match(b, /12\.1 진단\(트레이싱\) 재현도 1\.7·기본기 4·종합 2\.6 \/ 12\.10 졸업 시험 재현도 5·기본기 6·종합 5\.4/); // 방식 태그와 앱이 계산한 점수 (트레이싱은 재현도 −2)
   assert.match(b, /가장 낮은 항목: 질감·브러시 2, 구도 4/);
   assert.match(b, /오른 항목: .*\+2/); // 처음 대비
   assert.match(b, /그대로이거나 내려간 항목: 질감·브러시 0/);

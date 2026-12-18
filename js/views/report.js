@@ -2,7 +2,7 @@ import { byProject, get } from '../db.js';
 import { icon } from '../icons.js';
 import { imageUrl, toJpeg } from '../images.js';
 import { escapeHtml, md } from '../markdown.js';
-import { AXES, graduationWorks, KIND_LABEL, LEVEL_NAMES, STEPS } from '../steps.js';
+import { AXES, graduationWorks, KIND_LABEL, LEVEL_NAMES, STEPS, traceNote } from '../steps.js';
 import { fmtDate, h, section, toast } from '../ui.js';
 import { measured, radars, trendOf } from './level.js';
 import { nextFix } from './projects.js';
@@ -102,21 +102,28 @@ export function buildPortfolio(project, images, records) {
     const [cls, label] = AREA[areaOf(img)];
     return h('figure', { class: `rp-fig ${cls}` }, h('img', { src: imageUrl(img), alt: caption, 'data-img': img.id }), h('figcaption', {}, h('b', {}, label), ` · ${caption}`));
   };
-  const work = ({ level, record: r, verdict: v }) => {
+  // 한 부분(따라 그리기 또는 변주): 판정, AI 그림 + 내 그림, 축별 점수, 코치 피드백
+  const part = ({ record: r, verdict: v }, vary) => {
     const imgs = (r.imageIds || []).map((x) => byId.get(x)).filter(Boolean);
     const orig = imgs.find((i) => areaOf(i) === 'ai');
     const mine = imgs.find((i) => areaOf(i) === 'mine');
-    const next = LEVEL_NAMES[LEVEL_NAMES.indexOf(level) + 1];
     const fix = nextFix(r.text);
-    return h('section', { class: 'rp-step rp-work' },
-      h('h2', {}, `${level} 졸업 작품`, h('small', {}, `${next} 수준으로 올라가는 시험 · ${fmtDate(r.createdAt)}`)),
-      h('p', { class: 'rp-verdict' }, h('b', {}, '합격'), r.meta?.method === 'trace' && h('span', { class: 'rp-tag' }, '트레이싱'), ` 종합 ${v.overall} (합격선 ${v.line}) · 그림체 재현도 ${v.repro} · 드로잉 기본기 ${v.basic}`),
-      h('div', { class: 'rp-figs' }, orig && fig(orig, 'AI가 만든 시험 원본'), mine && fig(mine, '내가 따라 그린 졸업 작품')),
+    return [
+      h('p', { class: 'rp-verdict' }, h('b', {}, '합격'), r.meta?.method === 'trace' && h('span', { class: 'rp-tag' }, '트레이싱'), ` 종합 ${v.overall} (합격선 ${v.line}) · 그림체 재현도 ${v.repro} · 드로잉 기본기 ${v.basic}${traceNote(r.meta?.method) ? ` (${traceNote(r.meta.method)})` : ''}`),
+      h('div', { class: 'rp-figs' }, orig && fig(orig, vary ? 'AI가 만든 시험 소재 (그림체 없음)' : 'AI가 만든 시험 원본'), mine && fig(mine, vary ? '내가 그림체로 옮긴 그림' : '내가 따라 그린 졸업 작품')),
       h('div', { class: 'rp-axes' }, Object.values(AXES).map((g) => h('table', {},
         h('caption', {}, g.label),
         h('tbody', {}, Object.entries(g.items).map(([k, name]) => h('tr', {}, h('th', { scope: 'row' }, name), h('td', {}, r.meta.axes[k]))))))),
       fix && h('p', { class: 'rp-fix' }, h('b', {}, '다음에 고칠 것 '), fix),
-      r.text && h('details', { class: 'rp-more' }, h('summary', {}, '코치 피드백 전체'), md(stripLines(r.text))));
+      r.text && h('details', { class: 'rp-more' }, h('summary', {}, '코치 피드백 전체'), md(stripLines(r.text)))];
+  };
+  const work = ({ level, record, verdict, vary }) => {
+    const next = LEVEL_NAMES[LEVEL_NAMES.indexOf(level) + 1];
+    return h('section', { class: 'rp-step rp-work' },
+      h('h2', {}, `${level} 졸업 작품`, h('small', {}, `${next} 수준으로 올라가는 시험 · ${fmtDate(record.createdAt)}`)),
+      vary && h('h3', {}, '1부 따라 그리기'),
+      part({ record, verdict }),
+      vary && [h('h3', {}, '2부 변주', h('small', {}, ` · ${fmtDate(vary.record.createdAt)}`)), part(vary, true)]);
   };
   const times = works.map((w) => w.record.createdAt);
   const flow = growth(project, records);

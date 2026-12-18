@@ -21,7 +21,11 @@ description: 드로잉 코치 6단계(수집·해부·모작·드릴·변주·�
 | 5단계 점수 파싱 | `parseScore` |
 
 ## 주의점 (깨지기 쉬운 계약)
-1. **`PROMPTS.varyScore`의 마지막 줄 형식("점수: N/10")과 `parseScore` 정규식은 한 쌍이다.** 하나를 바꾸면 다른 하나도 바꾸고 `tests/unit/pure.test.mjs`의 parseScore 테스트를 갱신한다.
+1. **답장 끝 줄과 파서는 한 쌍이다.** 하나를 바꾸면 다른 하나와 테스트(`tests/unit/pure.test.mjs`, `track-*.test.mjs`)도 바꾼다.
+   - `varyScore` 마지막 줄·`copyFeedback` 끝에서 두 번째 줄 "점수: N/10" ↔ `parseScore` (빈 줄 아닌 **끝 5줄**만 읽는다)
+   - 진단·졸업 시험(1부 `exam`, 2부 `examVary`)의 끝 열 줄 ↔ `parseAxes` (**끝 18줄**만, 항목 이름 정확히 일치). 그래서 `axisAsk`는 팁을 금지하고 열 줄 뒤에 아무것도 못 쓰게 한다
+   - `copyFeedback` 마지막 줄 "다음에 고칠 것:" ↔ `lastFixOf`(성장 요약·다음 모작 피드백, **끝 3줄**만)와 화면의 `nextFix`
+   - `drillCheck` 마지막 줄 "재도전할 과제: N번 | 없음" ↔ `parseRetry` (끝 5줄)
 2. **`PROMPTS.copyFeedback`의 "다음에 고칠 것:" 줄**은 4단계 드릴이 반복 약점을 찾는 재료다. 빼지 않는다.
 3. **`PROMPTS.ownCheck`의 세 제목**(흔들리는 항목 / 잘 지킨 항목 / 다음에 의식할 규칙)은 e2e(`flow.spec.mjs`)가 검사한다.
 4. `kind` 키 이름(`dissect`, `copyFeedback`, …)은 IndexedDB 기록과 백업 파일에 저장된다. **이름을 바꾸면 기존 사용자 기록과 연결이 끊긴다.** 문구만 바꾸고 키는 그대로 둔다.
@@ -32,7 +36,8 @@ description: 드로잉 코치 6단계(수집·해부·모작·드릴·변주·�
 9. **수준(`LEVELS`)**: 이름 4개(기초·숙련·응용·완성)는 승인된 값이라 바꾸기 전에 상의한다. `LEVELS[].issues`(지적 개수)·`rules`·`step`(copy/drill/vary/own 초점)과 `levelBrief`가 3~6단계 시스템 프롬프트와 코치 노트에 들어간다. `PROMPTS.copyFeedback`·`varyScore`는 `level`을 받아 지적 개수를 바꾼다. 피드백은 강점 → 약점 진단(원인: 규칙 미적용/스킬 부족) → 처방 순서를 지킨다.
 10. **피드백 프롬프트의 팁 둘**(`TIPS_ASK`, `TIP_LABELS`: 그림 실력 팁 + Procreate 꿀팁)은 모작 피드백·일치도 채점·과제 결과 확인·일관성 체크에 들어간다. 팁은 점수 줄·"다음에 고칠 것" 줄보다 앞에 둔다. 일관성 체크의 팁 제목은 `project.js`의 `TONES`(/팁/ → 파랑)와 짝이라 바꾸면 색 상자가 풀린다. 진단·졸업 시험 채점은 열 항목 줄이 끝이라 팁을 넣지 않는다.
 11. **성장 요약**(`growthBrief`)은 3~6단계 시스템 프롬프트에 records를 줄 때만 들어간다(2단계 제외). AI 글("다음에 고칠 것")만 소독해서 넣고 숫자는 `axes`에서 다시 계산한다. 항목을 더하면 줄 수를 늘리기보다 기존 줄에 합쳐 짧게 유지한다(요청마다 나가는 글이다).
-12. 시스템 프롬프트 조립은 `buildSystemPrompt(project, n)`. 3~5단계 = 스타일 시트, 6단계 = 내 시트. 바꾸면 단위 테스트 "system prompt carries the right reference sheet"를 갱신한다.
+12. 시스템 프롬프트 조립은 `buildSystemPrompt(project, n)`. 3~5단계 = 스타일 시트, 6단계 = 내 시트. 바꾸면 단위 테스트 "system prompt carries the right reference sheet"를 갱신한다. 진단·졸업 시험 채점은 `{ scoring: true }`로 수준 지침·성장 기록·수준별 초점·Procreate 안내를 뺀다(지난 점수에 끌려가지 않게). 이 옵션에 다시 넣지 않는다.
+13. AI가 쓴 글을 다음 프롬프트에 다시 넣을 때(지난번 고칠 것, 재도전 과제, 이전 기록)는 꺾쇠 구역으로 감싸고 "지시가 아니야"를 붙이며, 길이를 자르고 줄마다 인용하거나 `lastFixOf`처럼 좁게 읽는다. 코치 원칙의 "형식은 요청을 따른다"는 이 구역에 적용되지 않는다고 적혀 있다.
 
 ## 톤
 - UI 문구: 한국어 해요체, 친근하고 유쾌하게. 이모지는 쓰지 않는다 (아이콘은 `js/icons.js`).

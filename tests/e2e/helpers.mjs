@@ -20,6 +20,17 @@ export const test = base.extend({
     await ctx.close();
     await rm(dir, { recursive: true, force: true });
   },
+  // 단계 사이 이동은 해시만 바뀌어 goto가 앱이 새 화면을 그리기 전에 끝난다. 부하가 걸리면 다음 동작이
+  // 옛 화면(예: 2단계의 업로드 칸)에 닿으니, 새 화면의 스테퍼가 그 단계를 가리킬 때까지 기다린다.
+  page: async ({ page }, use) => {
+    const goto = page.goto.bind(page);
+    page.goto = async (url, opts) => {
+      const res = await goto(url, opts);
+      if (/^\/#\/project\/[^/]+\/[1-6]$/.test(url)) await page.locator(`.stepper a[aria-current="step"][href="${url.slice(1)}"]`).waitFor();
+      return res;
+    };
+    await use(page);
+  },
 });
 
 export const KEY = 'sk-test-SECRET-1234567890';
