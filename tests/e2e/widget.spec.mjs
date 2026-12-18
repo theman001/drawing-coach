@@ -61,6 +61,13 @@ test('그림체 해부 중에는 "스타일 시트 작성중", 실패하면 "작
   await ready(page);
   await page.getByRole('button', { name: '그림체 해부하기' }).click();
   await expect(widget(page)).toContainText('스타일 시트 작성중');
+  // 일하는 중에 누르면 답장이 써지는 "이 단계의 AI 기록"으로 간다
+  await tall(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await widget(page).click();
+  const records = page.locator('.card', { has: page.getByRole('heading', { name: '이 단계의 AI 기록' }) });
+  await expect(records).toBeInViewport();
+  await expect(records).toBeFocused();
   fail = true;
   g.open();
   await expect(widget(page)).toHaveAttribute('data-state', 'error');
