@@ -148,7 +148,7 @@ export function growthBrief(project, records = []) {
   }
   if (meas.length) {
     lines.push(`- 수준 측정(오래된 것부터, 앱이 계산): ${meas.slice(-5).map((r) => {
-      const j = judgeLevel(r.meta.axes);
+      const j = judgeLevel(r.meta.axes, r.meta.method);
       return `${day(r.createdAt)} ${r.kind === 'exam' ? '졸업 시험' : '진단'}${r.meta.method === 'trace' ? '(트레이싱)' : ''} 재현도 ${j.repro}·기본기 ${j.basic}·종합 ${j.overall}`;
     }).join(' / ')}`);
     const [first, last] = [meas[0].meta.axes, meas.at(-1).meta.axes];
@@ -459,38 +459,56 @@ const round1 = (v) => Math.round(v * 10) / 10;
 /** 점수 → 수준 번호 (초안 구간: 4 미만 기초 / 6 미만 숙련 / 8 미만 응용 / 그 위 완성) */
 export const levelIndex = (score) => (score < 4 ? 0 : score < 6 ? 1 : score < 8 ? 2 : 3);
 
+/** 트레이싱(meta.method === 'trace')은 인정하되 재현도·점수에서 이만큼 뺀다 (0 밑으로는 안 내려간다). 초안. */
+export const TRACE_PENALTY = 2;
+/** 트레이싱 할인을 화면에 알리는 짧은 문구. 트레이싱이 아니면 '' */
+export const traceNote = (method) => (method === 'trace' ? `트레이싱이라 재현도 −${TRACE_PENALTY}` : '');
+/** 모작·변주 기록의 점수(트레이싱이면 할인). 코스 점수와 권장 수치 막대가 쓴다. */
+export const scoreOf = (r) => Math.max(0, r.meta.score - (r.meta?.method === 'trace' ? TRACE_PENALTY : 0));
+/** 같은 그림(imageIds가 같은 기록)은 가장 최근 것 하나만. "다시 받기"로 같은 그림을 여러 번 채점해도 한 장으로 센다. */
+export const perDrawing = (list) => {
+  const seen = new Set();
+  return list.slice().sort((a, b) => b.createdAt - a.createdAt).filter((r) => {
+    const key = r.imageIds?.length ? r.imageIds.join() : r.id;
+    return !seen.has(key) && seen.add(key);
+  });
+};
+
 /**
  * 열 항목 점수 → { repro, basic, overall, level }. 하나라도 비면 null (읽지 못한 진단).
  * 종합 = 재현도 60 : 기본기 40. 두 축이 2수준 넘게 벌어지면 약한 쪽으로 한 칸 앞까지만 올린다.
+ * method가 'trace'면 재현도 평균을 TRACE_PENALTY만큼 낮춘 뒤 계산한다 (레이더 차트는 원래 axes를 그린다).
  */
-export function judgeLevel(axes) {
+export function judgeLevel(axes, method) {
   if (!AXIS_KEYS.every((k) => Number.isFinite(axes?.[k]))) return null;
   const mean = (g) => { const k = Object.keys(AXES[g].items); return k.reduce((t, x) => t + axes[x], 0) / k.length; };
-  const [a, b] = [mean('repro'), mean('basic')];
+  const [a, b] = [Math.max(0, mean('repro') - (method === 'trace' ? TRACE_PENALTY : 0)), mean('basic')];
   const overall = 0.6 * a + 0.4 * b;
   let i = levelIndex(overall);
   if (Math.abs(levelIndex(a) - levelIndex(b)) >= 2) i = Math.min(i, Math.min(levelIndex(a), levelIndex(b)) + 1);
   return { repro: round1(a), basic: round1(b), overall: round1(overall), level: LEVELS[i].name };
 }
 
-/** 졸업 합격선(종합)이자 응시 자격 기준(코스 점수 평균). 현재 수준 → 점수. 초안이라 써 보며 조정한다. 완성은 졸업이 없다. */
-export const GRAD = { 기초: 6, 숙련: 7, 응용: 8 };
+/** 졸업 시험 합격선(종합) = 다음 수준 구간의 시작 점수 (levelIndex와 같은 4·6·8). 완성은 졸업이 없다. */
+export const GRAD = { 기초: 4, 숙련: 6, 응용: 8 };
+/** 응시 자격 기준(코스 점수 평균). 현재 수준 → 점수. 초안이라 써 보며 조정한다. */
+export const ELIGIBLE = { 기초: 6, 숙련: 7, 응용: 8 };
 export const COURSE_RUNS = 3; // 코스 점수는 최근 이만큼의 모작·변주 점수 평균
 
-/** 이 수준에서(since 이후) 받은 모작·변주 점수의 최근 COURSE_RUNS개 → { n, avg } */
+/** 이 수준에서(since 이후) 받은 모작·변주 점수의 최근 COURSE_RUNS장(같은 그림은 한 번, 트레이싱은 할인) → { n, avg } */
 export function courseScore(records, since = 0) {
-  const s = records.filter((r) => (r.kind === 'copyFeedback' || r.kind === 'varyScore') && r.createdAt >= since && Number.isFinite(r.meta?.score))
-    .sort((a, b) => b.createdAt - a.createdAt).slice(0, COURSE_RUNS);
-  return { n: s.length, avg: s.length ? s.reduce((t, r) => t + r.meta.score, 0) / s.length : null };
+  const s = perDrawing(records.filter((r) => (r.kind === 'copyFeedback' || r.kind === 'varyScore') && r.createdAt >= since && Number.isFinite(r.meta?.score)))
+    .slice(0, COURSE_RUNS);
+  return { n: s.length, avg: s.length ? s.reduce((t, r) => t + scoreOf(r), 0) / s.length : null };
 }
 
 /**
  * 졸업 시험 채점 → { repro, basic, overall, line, pass, reason }. 못 읽었거나 졸업이 없는 수준이면 null.
  * 합격 = 종합이 합격선 이상이고, 두 축 모두 합격선보다 2점 넘게 모자라지 않을 때.
  */
-export function examVerdict(axes, from) {
+export function examVerdict(axes, from, method) {
   const line = Object.hasOwn(GRAD, from) ? GRAD[from] : 0;
-  const j = line && judgeLevel(axes);
+  const j = line && judgeLevel(axes, method);
   if (!j) return null;
   const weak = [['재현도', j.repro], ['기본기', j.basic]].filter(([, v]) => v < line - 2).map(([n]) => n);
   const pass = j.overall >= line && !weak.length;
@@ -500,7 +518,7 @@ export function examVerdict(axes, from) {
 
 /**
  * 졸업 시험 상태. 수준이 없으면 null, 가장 높은 수준이면 { top: true }.
- * eligible: 이 수준에서 받은 점수 3개의 평균이 합격선 이상(점수가 유지되는 한 재응시 가능). pending: 합격했지만 아직 올라가지 않은 시험 기록.
+ * line: 시험 합격선, need: 응시 기준. eligible: 이 수준에서 받은 점수 3장의 평균이 응시 기준 이상(점수가 유지되는 한 재응시 가능). pending: 합격했지만 아직 올라가지 않은 시험 기록.
  * 합격은 저장된 값이 아니라 axes에서 다시 계산한다.
  */
 export function examState(project, records) {
@@ -509,12 +527,12 @@ export function examState(project, records) {
   if (!lv) return null;
   if (!to) return { top: true };
   const since = lv.at ?? 0;
-  const line = GRAD[lv.current];
+  const [line, need] = [GRAD[lv.current], ELIGIBLE[lv.current]];
   const course = courseScore(records, since);
   const promoted = new Set((lv.history ?? []).map((x) => x.examId));
   const pending = records.filter((r) => r.kind === 'exam' && r.createdAt >= since && r.meta?.from === lv.current && r.meta?.target === to
-    && examVerdict(r.meta.axes, lv.current)?.pass && !promoted.has(r.id)).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
-  return { to, line, course, eligible: course.n >= COURSE_RUNS && course.avg >= line, pending };
+    && examVerdict(r.meta.axes, lv.current, r.meta.method)?.pass && !promoted.has(r.id)).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+  return { to, line, need, course, eligible: course.n >= COURSE_RUNS && course.avg >= need, pending };
 }
 
 /**
@@ -530,9 +548,9 @@ export function graduationWorks(project, records) {
   const used = new Set((lv.history ?? []).map((x) => x.examId));
   const works = [];
   for (const level of LEVEL_NAMES.slice(a, b + 1)) {
-    const passed = records.filter((r) => r.kind === 'exam' && r.meta?.from === level && examVerdict(r.meta.axes, level)?.pass)
+    const passed = records.filter((r) => r.kind === 'exam' && r.meta?.from === level && examVerdict(r.meta.axes, level, r.meta.method)?.pass)
       .sort((x, y) => (used.has(y.id) - used.has(x.id)) || (y.createdAt - x.createdAt));
-    if (passed[0]) works.push({ level, record: passed[0], verdict: examVerdict(passed[0].meta.axes, level) });
+    if (passed[0]) works.push({ level, record: passed[0], verdict: examVerdict(passed[0].meta.axes, level, passed[0].meta.method) });
   }
   return works;
 }

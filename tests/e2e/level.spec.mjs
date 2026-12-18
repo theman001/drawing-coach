@@ -110,6 +110,7 @@ test('열 항목을 못 읽은 진단은 기록만 남고 수준은 그대로, �
   await diagnose(page);
   await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 숙련');
   await page.selectOption('#level-pick', '완성');
+  page.once('dialog', (d) => d.accept()); // 다른 수준으로 바꾸면 코스 점수가 새로 쌓인다고 묻는다
   await page.getByRole('button', { name: '수준 바꾸기' }).click();
   await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 완성');
   await expect(page.locator('.level-card')).toContainText('시작은 숙련');
@@ -155,6 +156,7 @@ test('수준별 코칭: 코치 노트에 수준 목표, 요청의 시스템 프�
   const id = await ready(page);
   const setLevel = async (name) => {
     await page.selectOption('#level-pick', name);
+    if (await page.locator('.level-card h2', { hasText: '현재 수준' }).count()) page.once('dialog', (d) => d.accept());
     await page.getByRole('button', { name: '수준 바꾸기' }).click();
     await expect(page.locator('.level-card h2')).toHaveText(`현재 수준: ${name}`);
   };
@@ -208,6 +210,7 @@ test('졸업 시험: 점수가 쌓여야 응시 → 한 축 미달은 불합격 
   const id = await ready(page);
   const pick = async (name) => {
     await page.selectOption('#level-pick', name);
+    if (await page.locator('.level-card h2', { hasText: '현재 수준' }).count()) page.once('dialog', (d) => d.accept());
     await page.getByRole('button', { name: '수준 바꾸기' }).click();
     await expect(page.locator('.level-card h2')).toHaveText(`현재 수준: ${name}`);
   };
@@ -239,19 +242,19 @@ test('졸업 시험: 점수가 쌓여야 응시 → 한 축 미달은 불합격 
   expect(calls.length - n0).toBe(3);
   expect(promptOf(calls[n0].body)).toContain('"숙련" 수준 난이도');
 
-  // 제출 1: 재현도 10 / 기본기 3 → 종합은 합격선 이상이지만 기본기가 합격선-2(4) 미만이라 불합격
+  // 제출 1: 재현도 10 / 기본기 1 → 종합은 합격선(4) 이상이지만 기본기가 합격선-2(2) 미만이라 불합격
   const submit = async (memo) => {
     await exam.locator('.dropzone input[type=file]').setInputFiles(await makeImages(page, 1)); // 6단계엔 일관성 체크 선택기도 있다
     if (memo) await page.fill('#exam-memo', memo);
     await page.getByRole('button', { name: '졸업 시험 제출' }).click();
   };
-  await submit(`ECHO>>잘했어요 <img src=x onerror="window.__xss=1"><script>window.__xss=2</script>\n${lines(10, 3)}<<ECHO`);
+  await submit(`ECHO>>잘했어요 <img src=x onerror="window.__xss=1"><script>window.__xss=2</script>\n${lines(10, 1)}<<ECHO`);
   const card = page.locator('.record[data-kind=exam]').first();
   await expect(card.locator('.badge', { hasText: '불합격' })).toBeVisible();
   expect(await page.evaluate(() => window.__xss)).toBeUndefined(); // 시험 답장 속 HTML은 글자일 뿐
   await expect(card.locator('img[src="x"]')).toHaveCount(0);
   expect(await page.evaluate(() => [...document.querySelectorAll('.exam-charts *, .level-card *')].flatMap((e) => [...e.attributes].map((a) => a.name)).filter((n) => n === 'style' || n.startsWith('on')))).toEqual([]);
-  await expect(card).toContainText('기본기는 합격선 6점보다 2점 넘게 낮아요');
+  await expect(card).toContainText('기본기는 합격선 4점보다 2점 넘게 낮아요');
   await expect(card.locator('.exam-charts .ch-area.prev')).toHaveCount(2); // 시험 전(옛 진단) 대비
   await expect(card.getByRole('button', { name: '다시 받기' })).toHaveCount(0); // 채점된 시험은 다시 돌려 점수를 바꿀 수 없다
   await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 기초');
@@ -349,7 +352,7 @@ test('졸업 작품집: 합격작이 없으면 버튼이 꺼지고, 합격하면
   await expect(doc.locator('.rp-step h2').first()).toContainText('실력 상승 요약');
   await expect(doc.locator('.rp-work')).toHaveCount(1);
   await expect(doc.locator('.rp-work h2')).toContainText('기초 졸업 작품');
-  await expect(doc.locator('.rp-verdict')).toContainText('종합 6.7 (합격선 6)');
+  await expect(doc.locator('.rp-verdict')).toContainText('종합 6.7 (합격선 4)');
   await expect(doc.locator('.rp-work .rp-fig.rp-ai')).toHaveCount(1);
   await expect(doc.locator('.rp-work .rp-fig.rp-mine')).toHaveCount(1);
   await expect(doc.locator('.rp-axes tbody tr')).toHaveCount(10);
@@ -430,7 +433,7 @@ test('진단 그림 검수: 다시 그리기가 실패해도 처음 그림이 �
   await expect(page.locator('.status.error')).toHaveCount(0);
 });
 
-test('그린 방식: 진단·시험 제출 때 고르고 프롬프트에 실리며, 트레이싱이어도 합격은 그대로이고 태그만 붙는다 (기록·졸업 작품집·백업)', async ({ page }) => {
+test('그린 방식: 진단·시험 제출 때 고르고 프롬프트에 실리며, 트레이싱은 재현도 −2로 판정하고 태그가 붙는다 (기록·졸업 작품집·백업)', async ({ page }) => {
   const calls = await mockLLM(page);
   const id = await ready(page);
 
@@ -447,7 +450,8 @@ test('그린 방식: 진단·시험 제출 때 고르고 프롬프트에 실리�
   await expect(page.locator('.record[data-kind=diagnosis] .badge', { hasText: '트레이싱' })).toBeVisible();
 
   // 졸업 시험: 트레이싱으로 제출해도 합격 판정은 그대로 (태그만)
-  await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 숙련'); // 진단으로 추정한 수준에서 숙련 → 응용 시험을 본다 (합격선 7)
+  await expect(page.locator('.record[data-kind=diagnosis]')).toContainText('추정 수준 숙련 · 재현도 3.5 · 기본기 5.3 (트레이싱이라 재현도 −2)'); // 5.5 → 3.5, 종합 4.2
+  await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 숙련'); // 진단으로 추정한 수준에서 숙련 → 응용 시험을 본다 (합격선 6, 응시 기준 7)
   const T = Date.now();
   await seed(page, [...[7, 7, 7].map((score, i) => ({ id: `s${i}`, projectId: id, step: 3, kind: 'copyFeedback', meta: { score }, createdAt: T + i }))]);
   await page.goto(`/#/project/${id}/6`);
@@ -460,7 +464,8 @@ test('그린 방식: 진단·시험 제출 때 고르고 프롬프트에 실리�
   await page.fill('#exam-memo', `ECHO>>잘했어요\n${lines(8, 8)}<<ECHO`);
   await page.getByRole('button', { name: '졸업 시험 제출' }).click();
   const card = page.locator('.record[data-kind=exam]').first();
-  await expect(card.locator('.badge', { hasText: '합격' })).toBeVisible(); // 방식과 무관하게 합격
+  await expect(card.locator('.badge', { hasText: '합격' })).toBeVisible(); // 재현도 8 → 6, 종합 6.8 ≥ 6
+  await expect(card).toContainText('종합 6.8 (합격선 6) · 재현도 6 · 기본기 8 (트레이싱이라 재현도 −2)');
   await expect(card.locator('.badge', { hasText: '트레이싱' })).toBeVisible();
   expect(promptOf(calls.at(-1).body)).toContain('그린 방식: 깔고 따라 그림 (트레이싱). 원본을 아래 레이어에 깔고 투명도를 낮춰');
 
@@ -468,6 +473,7 @@ test('그린 방식: 진단·시험 제출 때 고르고 프롬프트에 실리�
   await page.goto(`/#/project/${id}/portfolio`);
   await expect(page.locator('.rp-verdict')).toContainText('합격');
   await expect(page.locator('.rp-verdict .rp-tag')).toHaveText('트레이싱');
+  await expect(page.locator('.rp-verdict')).toContainText('트레이싱이라 재현도 −2');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /다운로드/ }).click()]);
   const html = await (await import('node:fs/promises')).readFile(await download.path(), 'utf8');
   expect(html).toContain('트레이싱');
@@ -500,7 +506,7 @@ test('성장 요약: 3단계 이후 요청의 시스템 프롬프트에 진단 �
   let sys = await copyOnce();
   expect(sys).toContain('## 이 학습자의 성장 기록');
   expect(sys).toContain('수준: 시작 숙련 → 현재 숙련');
-  expect(sys).toMatch(/진단\(트레이싱\) 재현도 5\.5·기본기 5\.3·종합 5\.4/);
+  expect(sys).toMatch(/진단\(트레이싱\) 재현도 3\.5·기본기 5\.3·종합 4\.2/); // 트레이싱은 재현도 −2
   expect(sys).toContain('가장 낮은 항목: 질감·브러시 4');
   await expect(page.locator('.record[data-kind=copyFeedback]')).toHaveCount(1);
 
