@@ -694,14 +694,11 @@ export async function projectView([id, stepStr], ctx) {
     const notes = recs.filter((r) => r.kind !== 'practiceImage' && r.text).length;
     const keep = canSession(from) && project.session?.connId === from.id && SESSION_KEEP[from.provider];
     const items = [
-      keep ? '지금까지 이어 온 코치와의 대화는 새 코치에게 이어지지 않고 새 대화로 시작해요. 이전 대화로는 다시 돌아갈 수 없어요.' : '새 코치와는 새 대화로 시작해요.',
-      notes
-        ? `대신 이 기기에 저장된 코치 기록(최근 6건까지, 글만)과 성장 요약(수준·점수 추이·최근 "다음에 고칠 것")을 새 코치에게 같이 보내요. 그림은 다시 보내지 않아서 처음에 그린 그림은 새 코치가 볼 수 없어요. 이 프로젝트의 코치 기록은 ${notes}건이에요.`
-        : '아직 코치 기록이 없어서 새 코치에게 넘길 내용은 없어요.',
-      '새 코치는 이전 피드백을 글로만 알아서 말투나 채점 기준이 조금 달라질 수 있어요. 점수는 이전과 바로 비교하지 말고 참고만 해 주세요.',
-      keep && `이전 코치(${keep[0]}) 서버에 남은 대화는 ${keep[1]} 저장돼요. ${keep[2]}.`,
-      !to.imageModel && from.imageModel && '새 연결에는 이미지 생성 모델이 없어서 AI 그림 만들기(진단·시험·연습 그림)는 쓸 수 없어요.',
-      '이 프로젝트에만 적용돼요. 다른 프로젝트의 코치는 그대로예요.',
+      `${keep ? '이어 온 대화는 이어지지 않고 ' : ''}새 대화로 시작해요. 이전 대화로는 돌아갈 수 없어요.`,
+      notes ? `최근 코치 기록(글만)과 성장 요약만 새 코치에게 넘어가요. 그림은 넘어가지 않아요. (이 프로젝트의 코치 기록 ${notes}건)` : '아직 코치 기록이 없어서 넘길 내용은 없어요.',
+      '말투와 채점 기준이 조금 달라질 수 있어요.',
+      keep && `이전 대화는 ${keep[0]} 서버에 ${keep[1]} 남아요.`,
+      !to.imageModel && from.imageModel && '새 연결에는 이미지 생성 모델이 없어서 AI 그림 만들기는 쓸 수 없어요.',
     ].filter(Boolean);
     return new Promise((resolve) => {
       let ok = false;

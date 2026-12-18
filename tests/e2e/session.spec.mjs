@@ -292,11 +292,10 @@ test('프로젝트에서 AI 코치를 바꾸면 주의 사항 모달이 뜨고, 
   await expect(dlg.locator('h2')).toHaveText('AI 코치를 바꿀까요?');
   await expect(dlg).toContainText('A코치');
   await expect(dlg).toContainText('B코치');
-  await expect(dlg).toContainText('새 코치에게 이어지지 않고 새 대화로 시작해요');
-  await expect(dlg).toContainText('그림은 다시 보내지 않아서');
-  await expect(dlg).toContainText('코치 기록은 1건');
-  await expect(dlg).toContainText('OpenAI) 서버에 남은 대화는 30일 저장돼요');
-  await expect(dlg).toContainText('이 프로젝트에만 적용돼요');
+  await expect(dlg).toContainText('이어 온 대화는 이어지지 않고 새 대화로 시작해요');
+  await expect(dlg).toContainText('그림은 넘어가지 않아요');
+  await expect(dlg).toContainText('코치 기록 1건');
+  await expect(dlg).toContainText('이전 대화는 OpenAI 서버에 30일 남아요');
   await expect(page.locator('#coach-change-cancel')).toBeFocused(); // 엔터를 잘못 눌러도 취소
 
   // 취소 → 선택이 원래대로, 연결 설정은 그대로
