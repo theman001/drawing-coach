@@ -31,7 +31,8 @@ description: 드로잉 코치 6단계(수집·해부·모작·드릴·변주·�
 8. 프롬프트에 사용자 입력(메모, 그릴 대상)을 끼울 때는 `memoLine()`처럼 비어 있으면 줄 자체를 빼서 빈 "메모:" 줄이 생기지 않게 한다.
 9. **수준(`LEVELS`)**: 이름 4개(기초·숙련·응용·완성)는 승인된 값이라 바꾸기 전에 상의한다. `LEVELS[].issues`(지적 개수)·`rules`·`step`(copy/drill/vary/own 초점)과 `levelBrief`가 3~6단계 시스템 프롬프트와 코치 노트에 들어간다. `PROMPTS.copyFeedback`·`varyScore`는 `level`을 받아 지적 개수를 바꾼다. 피드백은 강점 → 약점 진단(원인: 규칙 미적용/스킬 부족) → 처방 순서를 지킨다.
 10. **피드백 프롬프트의 팁 둘**(`TIPS_ASK`, `TIP_LABELS`: 그림 실력 팁 + Procreate 꿀팁)은 모작 피드백·일치도 채점·과제 결과 확인·일관성 체크에 들어간다. 팁은 점수 줄·"다음에 고칠 것" 줄보다 앞에 둔다. 일관성 체크의 팁 제목은 `project.js`의 `TONES`(/팁/ → 파랑)와 짝이라 바꾸면 색 상자가 풀린다. 진단·졸업 시험 채점은 열 항목 줄이 끝이라 팁을 넣지 않는다.
-11. 시스템 프롬프트 조립은 `buildSystemPrompt(project, n)`. 3~5단계 = 스타일 시트, 6단계 = 내 시트. 바꾸면 단위 테스트 "system prompt carries the right reference sheet"를 갱신한다.
+11. **성장 요약**(`growthBrief`)은 3~6단계 시스템 프롬프트에 records를 줄 때만 들어간다(2단계 제외). AI 글("다음에 고칠 것")만 소독해서 넣고 숫자는 `axes`에서 다시 계산한다. 항목을 더하면 줄 수를 늘리기보다 기존 줄에 합쳐 짧게 유지한다(요청마다 나가는 글이다).
+12. 시스템 프롬프트 조립은 `buildSystemPrompt(project, n)`. 3~5단계 = 스타일 시트, 6단계 = 내 시트. 바꾸면 단위 테스트 "system prompt carries the right reference sheet"를 갱신한다.
 
 ## 톤
 - UI 문구: 한국어 해요체, 친근하고 유쾌하게. 이모지는 쓰지 않는다 (아이콘은 `js/icons.js`).

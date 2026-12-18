@@ -156,7 +156,7 @@ export async function projectView([id, stepStr], ctx) {
           onId: (v) => { nextChat = v; },
           onReset: () => toast('이어 가던 대화가 서버에서 사라져서 새 대화로 시작했어요. 최근 기록을 같이 보냈어요.', 'warn'),
         };
-        reply = await callLLM(conn, { system: buildSystemPrompt(project, n, { guide: !chat }), text, images: sent.map((i) => i.blob) }, { onDelta, session: session || undefined });
+        reply = await callLLM(conn, { system: buildSystemPrompt(project, n, { guide: !chat, records: recs }), text, images: sent.map((i) => i.blob) }, { onDelta, session: session || undefined });
       }
       if (kind === 'varyScore' || kind === 'copyFeedback') meta.score = parseScore(reply) ?? undefined;
       let levelPatch; // 진단: 열 항목을 읽으면 기록에 점수를 남기고 수준을 정한다 (못 읽으면 기록만 남고 수준은 그대로)

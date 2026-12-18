@@ -476,3 +476,37 @@ test('그린 방식: 진단·시험 제출 때 고르고 프롬프트에 실리�
   expect(backup.records.filter((r) => r.meta?.method === 'trace').map((r) => r.kind).sort()).toEqual(['diagnosis', 'exam']);
 
 });
+
+test('성장 요약: 3단계 이후 요청의 시스템 프롬프트에 진단 결과·점수·다음에 고칠 것이 매번 실리고, 2단계(진단)에는 안 실린다', async ({ page }) => {
+  const calls = await mockLLM(page);
+  const id = await ready(page);
+  await page.getByRole('button', { name: '진단 그림 만들기' }).click();
+  await expect(page.locator('.record[data-kind=practiceImage]')).toHaveCount(1);
+  await page.selectOption('#diag-method', 'trace');
+  const nBefore = calls.length;
+  await diagnose(page);
+  await expect(page.locator('.record[data-kind=diagnosis]')).toHaveCount(1);
+  expect(systemOf(calls[nBefore].body)).not.toContain('성장 기록'); // 진단이 지난 점수에 끌려가면 안 된다
+
+  // 3단계 첫 모작 피드백: 진단 결과(방식 태그 포함)가 요약에 있다
+  await page.goto(`/#/project/${id}/3`);
+  const copyOnce = async () => {
+    const before = calls.length;
+    await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
+    await page.getByRole('button', { name: '모작 피드백 받기' }).click();
+    await expect.poll(() => calls.length).toBeGreaterThan(before);
+    return systemOf(calls.at(-1).body);
+  };
+  let sys = await copyOnce();
+  expect(sys).toContain('## 이 학습자의 성장 기록');
+  expect(sys).toContain('수준: 시작 숙련 → 현재 숙련');
+  expect(sys).toMatch(/진단\(트레이싱\) 재현도 5\.5·기본기 5\.3·종합 5\.4/);
+  expect(sys).toContain('가장 낮은 항목: 질감·브러시 4');
+  await expect(page.locator('.record[data-kind=copyFeedback]')).toHaveCount(1);
+
+  // 두 번째 피드백: 앞선 점수와 "다음에 고칠 것"이 요약에 더해진다
+  sys = await copyOnce();
+  expect(sys).toContain('모작·변주 점수(오래된 것부터, 최근 6개): 6');
+  expect(sys).toContain('1) 외곽선만 1.5배 굵게.');
+  expect(id).toBeTruthy();
+});
