@@ -615,7 +615,7 @@ export async function projectView([id, stepStr], ctx) {
         (r.kind === 'exam' || r.kind === 'diagnosis') && r.meta?.method === 'trace' && h('span', { class: 'badge soft', title: METHODS.trace }, '트레이싱'),
         r.meta?.subject && h('span', { class: 'badge soft' }, r.meta.subject),
         r.meta?.focus && h('span', { class: 'badge soft' }, r.meta.focus),
-        (r.kind === 'varyScore' || Number.isFinite(score)) && h('span', { class: `badge ${Number.isFinite(score) ? (score >= 7 ? 'ok' : 'accent') : 'soft'}` }, Number.isFinite(score) ? `${score}/10` : '점수 못 읽음'),
+        (r.kind === 'varyScore' || r.kind === 'copyFeedback' || Number.isFinite(score)) && h('span', { class: `badge ${Number.isFinite(score) ? (score >= 7 ? 'ok' : 'accent') : 'soft'}` }, Number.isFinite(score) ? `${score}/10` : '점수 못 읽음'),
         h('time', { class: 'muted small' }, fmtDate(r.createdAt)),
         r.model && h('span', { class: 'muted small' }, r.model)),
       imgs.length > 0 && h('div', { class: 'thumbs small' }, imgs.map((img) => thumb(img, img.kind === 'ref' ? '레퍼런스' : img.kind === 'gen' ? 'AI가 만든 연습 그림' : '내 그림'))),
