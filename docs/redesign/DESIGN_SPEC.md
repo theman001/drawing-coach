@@ -90,7 +90,7 @@
 ## 4. 레이아웃 규칙
 
 - 컨테이너: 최대 1200, 좌우 32.
-- **단계 화면**: `[작업 영역 flex: 999 1 600px] [코치 노트 flex: 1 1 300px, max 360]`, `flex-wrap: wrap` → 좁아지면 코치 노트가 아래로 내려간다. sticky나 `100vh`는 쓰지 않는다.
+- **단계 화면**: `[작업 영역 flex: 999 1 600px] [코치 노트 flex: 1 1 300px, max 360]`, `flex-wrap: wrap` → 좁아지면 코치 노트가 아래로 내려간다. **오른쪽 위젯**(`.step-aside` = AI 상태 + 코치 노트 + 내 실력)만 넓은 화면(961px~)에서 `position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow-y: auto`로 스크롤을 따라온다. 좁은 화면에선 `display: contents`로 풀려 코치 노트·내 실력은 아래로 내려가고, AI 상태(`.ai-widget`)만 쉬는 중엔 숨고 일하는 중엔 화면 맨 위에 붙는다. 그 밖의 sticky나 `100vh`는 쓰지 않는다.
 - 카드 사이 간격 20, 섹션 사이 24~32.
 - 반응형 확인 폭: **1280(데스크톱), 1180/820(iPad 가로/세로), 390(폰)**. `screenshots/*-ipad.png`, `*-phone.png` 참조.
 - 표는 `overflow-x: auto` 박스 안에 두고 최소 폭을 준다.

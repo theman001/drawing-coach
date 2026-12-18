@@ -13,6 +13,12 @@ const toward = (w) => { const k = (w.charCodeAt(w.length - 1) - 0xac00) % 28; re
 const byNewest = (a, b) => b.createdAt - a.createdAt;
 const byOldest = (a, b) => a.createdAt - b.createdAt;
 
+// AI 상태 위젯에 쓰는 이름: [무엇을, 어떻게]. "스타일 시트 작성중", "수준 진단 채점중"처럼 읽힌다
+const AI_WORK = {
+  dissect: ['스타일 시트', '작성'], diagnosis: ['수준 진단', '채점'], exam: ['졸업 시험', '채점'], copyFeedback: ['모작 피드백', '작성'],
+  drillAssign: ['드릴 과제', '작성'], drillCheck: ['드릴 결과', '확인'], varyRules: ['적용 규칙', '작성'], varyScore: ['변주 결과', '채점'], ownCheck: ['자기화 점검', '작성'],
+};
+const drawWhat = (meta) => (meta.diag ? '진단용 그림' : meta.exam ? '시험용 그림' : '연습 그림');
 const filling = new Set(); // 레퍼런스 보충이 돌고 있는 프로젝트 id
 
 export async function projectView([id, stepStr], ctx) {
@@ -60,6 +66,30 @@ export async function projectView([id, stepStr], ctx) {
   const status = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
   const drawStatus = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' }); // 4단계 ③ 연습 그림 (retry도 여기에 보인다)
   const diagStatus = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' }); // 2단계 수준 진단
+  // AI 상태 위젯 (오른쪽 위젯 맨 위): 지금 AI가 하는 일을 보여 주고, 누르면 그 작업이 돌아가는 영역으로 데려간다.
+  const aiLabel = h('span', { class: 'ai-label', 'aria-live': 'polite' }, '대기 중');
+  const aiTime = h('span', { class: 'ai-time', 'aria-hidden': 'true' });
+  const aiWidget = h('button', { type: 'button', class: 'ai-widget', id: 'ai-widget', 'data-state': 'idle', disabled: true, onclick: () => aiGoto() },
+    h('span', { class: 'ai-dot', 'aria-hidden': 'true' }),
+    h('span', { class: 'ai-text' }, h('span', { class: 'mono-label' }, 'AI 상태'), aiLabel),
+    aiTime);
+  let aiTarget = null; // 누르면 가는 곳: 그 작업의 진행·오류 문구가 있는 카드
+  const aiSet = (state, label = '', statusEl = null, secs = '') => {
+    aiWidget.dataset.state = state;
+    aiWidget.disabled = state === 'idle';
+    aiLabel.textContent = state === 'idle' ? '대기 중' : label;
+    aiTime.textContent = state === 'busy' && secs !== '' ? `${secs}초` : '';
+    if (statusEl) aiTarget = statusEl.closest('.card') || statusEl;
+  };
+  function aiGoto() {
+    const el = aiTarget;
+    if (!el?.isConnected) return;
+    el.tabIndex = -1;
+    el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    el.focus({ preventScroll: true });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1600);
+  }
   const view = h('div', { class: 'stack project-view' });
   const recordList = h('div', { class: 'records' });
 
@@ -92,6 +122,8 @@ export async function projectView([id, stepStr], ctx) {
     let writing = false;
     const tick = () => {
       const s = Math.round((Date.now() - t0) / 1000);
+      const [noun, verb] = draw ? [drawWhat(meta), phase === 'check' ? '점검' : phase === 'redraw' ? '다시 생성' : '생성'] : AI_WORK[kind] || ['코치 답장', '작성'];
+      aiSet('busy', `${noun} ${verb}중`, statusEl, s);
       statusEl.textContent = draw
         ? (phase === 'check' ? `그림이 채점에 쓸 수 있는지 확인하는 중… ${s}초` : phase === 'redraw' ? `채점에 필요한 요소가 모자라 한 번 더 그리는 중… ${s}초 (최대 3분)`
           : painting ? `그림을 그리는 중… ${s}초 (최대 3분)` : `코치가 그릴 장면을 구상하는 중… ${s}초`)
@@ -204,6 +236,8 @@ export async function projectView([id, stepStr], ctx) {
       statusEl.className = 'status error';
       statusEl.setAttribute('role', 'alert');
       statusEl.textContent = `${e.message}${saved.length && !draw ? '\n방금 올린 이미지는 저장하지 않았어요. 다시 시도해 주세요.' : ''}`;
+      const [noun, verb] = draw ? [drawWhat(meta), '생성'] : AI_WORK[kind] || ['코치 답장', '작성'];
+      aiSet('error', `${noun} ${verb} 실패`, statusEl);
       return false;
     } finally {
       clearInterval(timer);
@@ -336,7 +370,7 @@ export async function projectView([id, stepStr], ctx) {
     if (filling.has(id)) return false; // 이미 채우는 중(링크를 또 눌러도 호출이 두 배가 되지 않게)
     const have = (await byProject('images', id)).filter((i) => i.kind === 'ref' || (i.kind === 'gen' && i.fill)).length; // 렌더 뒤에 바뀌었을 수 있어 DB에서 다시 센다
     const need = MIN_ORIGINALS - have;
-    const fail = (...msg) => { statusEl.className = 'status error'; statusEl.replaceChildren(...msg); return false; };
+    const fail = (...msg) => { statusEl.className = 'status error'; statusEl.replaceChildren(...msg); aiSet('error', '비슷한 그림 생성 실패', statusEl); return false; };
     if (need <= 0) return true;
     if (!project.styleSheet?.trim()) return fail('스타일 시트가 있어야 비슷한 그림체로 만들 수 있어요. 먼저 2단계에서 저장해 주세요.');
     const conn = await resolveConnection(project);
@@ -346,10 +380,12 @@ export async function projectView([id, stepStr], ctx) {
     filling.add(id);
     try {
       statusEl.textContent = `모자란 ${need}장의 그림 지시문을 쓰는 중…`;
+      aiSet('busy', '비슷한 그림 구상중', statusEl);
       const briefs = parseBriefs(await callLLM(conn, { system: buildImageBriefPrompt(project, 3), text: PROMPTS.fillRefs({ count: need }) }), need);
       if (!briefs.length) return fail('AI가 그림 지시문을 만들지 못했어요. 다시 시도해 주세요.');
       for (const [i, brief] of briefs.entries()) {
         statusEl.textContent = `비슷한 그림체로 그리는 중… (${i + 1}/${need})`;
+        aiSet('busy', `비슷한 그림 생성중 (${i + 1}/${need})`, statusEl);
         const blob = await generateImage(conn, { prompt: brief });
         const [row] = await saveImages([new File([blob], 'ai-fill', { type: blob.type })], { projectId: id, step: 3, kind: 'gen' });
         await put('images', { ...row, fill: true });
@@ -358,6 +394,7 @@ export async function projectView([id, stepStr], ctx) {
       toast(`원본 ${need}장을 AI가 채웠어요`, 'success');
       statusEl.className = 'status';
       statusEl.textContent = '';
+      aiSet('idle');
       return true;
     } catch (e) {
       return fail(`${e.message}\n(만든 그림은 남겨 뒀어요. 3단계에서 다시 채울 수 있어요.)`);
@@ -822,7 +859,7 @@ export async function projectView([id, stepStr], ctx) {
     h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, project.level && h('p', { class: 'mono-label round-label' }, roundLabel(project)), stepper),
     h('div', { class: 'step-layout' },
       h('div', { class: 'step-main' }, ...WORK[step.key]().filter(Boolean), records_),
-      h('aside', { class: 'step-aside' }, coachNote, levelCard({ project, records: recs, exam: examState(project, recs), step: n, refresh: ctx.refresh, onPromote: promote, onPick: async (name) => {
+      h('aside', { class: 'step-aside' }, aiWidget, coachNote, levelCard({ project, records: recs, exam: examState(project, recs), step: n, refresh: ctx.refresh, onPromote: promote, onPick: async (name) => {
         const old = project.level;
         if (old?.current === name) return toast(`이미 ${name} 수준이에요.`);
         if (old && !confirm(`${name} 수준으로 바꿀까요?\n${name} 수준의 코스 점수(모작·변주 점수)는 처음부터 다시 쌓여요.`)) return;
