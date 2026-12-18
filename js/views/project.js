@@ -679,10 +679,49 @@ export async function projectView([id, stepStr], ctx) {
     h('option', { value: '' }, `기본 연결${conns.find((c) => c.id === defaultId) ? ` (${conns.find((c) => c.id === defaultId).name})` : ''}`),
     conns.map((c) => h('option', { value: c.id }, `${c.name} · ${c.model}`)));
   connSelect.value = conns.some((c) => c.id === project.connectionId) ? project.connectionId : '';
+  const savedPick = connSelect.value;
   connSelect.addEventListener('change', async () => {
+    const next = conns.find((c) => c.id === connSelect.value) || conns.find((c) => c.id === defaultId) || conns[0] || null; // resolveConnection과 같은 규칙
+    // 실제로 쓰는 코치가 바뀔 때만 확인한다 ("기본 연결" ↔ 같은 연결을 직접 고르기는 그대로 적용)
+    if (curConn && next && next.id !== curConn.id && !(await askCoachChange(curConn, next))) { connSelect.value = savedPick; return; }
     await save({ connectionId: connSelect.value || null });
     toast('이 프로젝트의 AI 연결을 바꿨어요.', 'success');
+    ctx.refresh();
   });
+
+  /** AI 코치를 바꾸기 전 주의 사항 모달. 확인이면 true, 취소·Esc·바깥 클릭이면 false. */
+  function askCoachChange(from, to) {
+    const notes = recs.filter((r) => r.kind !== 'practiceImage' && r.text).length;
+    const keep = canSession(from) && project.session?.connId === from.id && SESSION_KEEP[from.provider];
+    const items = [
+      keep ? '지금까지 이어 온 코치와의 대화는 새 코치에게 이어지지 않고 새 대화로 시작해요. 이전 대화로는 다시 돌아갈 수 없어요.' : '새 코치와는 새 대화로 시작해요.',
+      notes
+        ? `대신 이 기기에 저장된 코치 기록(최근 6건까지, 글만)과 성장 요약(수준·점수 추이·최근 "다음에 고칠 것")을 새 코치에게 같이 보내요. 그림은 다시 보내지 않아서 처음에 그린 그림은 새 코치가 볼 수 없어요. 이 프로젝트의 코치 기록은 ${notes}건이에요.`
+        : '아직 코치 기록이 없어서 새 코치에게 넘길 내용은 없어요.',
+      '새 코치는 이전 피드백을 글로만 알아서 말투나 채점 기준이 조금 달라질 수 있어요. 점수는 이전과 바로 비교하지 말고 참고만 해 주세요.',
+      keep && `이전 코치(${keep[0]}) 서버에 남은 대화는 ${keep[1]} 저장돼요. ${keep[2]}.`,
+      !to.imageModel && from.imageModel && '새 연결에는 이미지 생성 모델이 없어서 AI 그림 만들기(진단·시험·연습 그림)는 쓸 수 없어요.',
+      '이 프로젝트에만 적용돼요. 다른 프로젝트의 코치는 그대로예요.',
+    ].filter(Boolean);
+    return new Promise((resolve) => {
+      let ok = false;
+      const dlg = h('dialog', { class: 'modal', 'aria-labelledby': 'coach-change-title', id: 'coach-change' },
+        h('div', { class: 'modal-head' },
+          h('div', {}, h('h2', { id: 'coach-change-title' }, 'AI 코치를 바꿀까요?'),
+            h('p', {}, `${from.name} · ${from.model} → ${to.name} · ${to.model}`)),
+          h('button', { type: 'button', class: 'modal-close', 'aria-label': '닫기', onclick: () => dlg.close() }, icon('close'))),
+        h('p', { class: 'hint warn' }, '바꾸기 전에 꼭 읽어 주세요.'),
+        h('ul', { class: 'plain-list' }, items.map((t) => h('li', {}, t))),
+        h('div', { class: 'modal-foot' },
+          h('button', { type: 'button', class: 'btn', id: 'coach-change-cancel', onclick: () => dlg.close() }, '취소'),
+          h('button', { type: 'button', class: 'btn primary', id: 'coach-change-ok', onclick: () => { ok = true; dlg.close(); } }, '코치 바꾸기')));
+      dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+      dlg.addEventListener('close', () => { dlg.remove(); resolve(ok); });
+      document.body.append(dlg);
+      dlg.showModal();
+      dlg.querySelector('#coach-change-cancel').focus(); // 실수로 엔터를 눌러도 취소가 되게
+    });
+  }
 
   const stepper = h('ol', { class: 'stepper' }, STEPS.map((s) => {
     const done = !!project.done[s.n];

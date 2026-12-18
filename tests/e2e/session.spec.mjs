@@ -1,5 +1,5 @@
 // Gemini는 프로젝트마다 서버의 대화 하나를 이어 간다 (Interactions API, previous_interaction_id). 끄는 설정은 없다.
-import { addConnection, createProject, mockLLM, promptOf, systemOf, expect, test } from './helpers.mjs';
+import { addConnection, createProject, formatOf, mockLLM, promptOf, systemOf, expect, test } from './helpers.mjs';
 
 const rulesCards = (page) => page.locator('.record[data-kind=varyRules]');
 // 새 기록 카드가 생길 때까지 기다린다 (이전 토스트가 아직 떠 있어도 헷갈리지 않게)
@@ -265,4 +265,61 @@ test('서버가 대화를 잃어서 새로 시작할 때도 로컬 기록을 같
   await ask(page, '할머니');
   expect(promptOf(calls.at(-1).body)).not.toContain('이전 대화를 잃어서');
   expect(promptOf(calls.at(-1).body)).not.toContain('고양이');
+});
+
+test('프로젝트에서 AI 코치를 바꾸면 주의 사항 모달이 뜨고, 취소·Esc는 그대로, 확인해야 바뀌며, 같은 코치로의 전환은 묻지 않는다', async ({ page }) => {
+  const calls = await mockLLM(page);
+  await addConnection(page, { provider: 'openai', name: 'A코치' });
+  await addConnection(page, { provider: 'gemini', name: 'B코치' });
+  const id = await createProject(page, '코치 변경');
+  await page.goto(`/#/project/${id}/5`);
+  await ask(page, '고양이'); // 기본 연결(A, OpenAI)과의 대화 하나가 생긴다
+  const pickOf = async (name) => page.locator('#project-connection option:not([value=""])', { hasText: name }).getAttribute('value');
+  const [a, b] = [await pickOf('A코치'), await pickOf('B코치')];
+  const dlg = page.locator('#coach-change');
+  await expect(page.locator('#project-connection')).toHaveValue('');
+
+  // 같은 코치로 돌아오는 선택(기본 연결 ↔ A를 직접 고르기)은 묻지 않고 바로 적용
+  await page.selectOption('#project-connection', a);
+  await expect(page.locator('.toast', { hasText: '이 프로젝트의 AI 연결을 바꿨어요' }).first()).toBeVisible();
+  await expect(dlg).toHaveCount(0);
+  await page.selectOption('#project-connection', '');
+  await expect(dlg).toHaveCount(0);
+
+  // 다른 코치(B)를 고르면 모달: 무엇에서 무엇으로, 대화가 이어지지 않음, 넘겨 주는 것·못 넘기는 것, 서버에 남는 대화
+  await page.selectOption('#project-connection', b);
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('h2')).toHaveText('AI 코치를 바꿀까요?');
+  await expect(dlg).toContainText('A코치');
+  await expect(dlg).toContainText('B코치');
+  await expect(dlg).toContainText('새 코치에게 이어지지 않고 새 대화로 시작해요');
+  await expect(dlg).toContainText('그림은 다시 보내지 않아서');
+  await expect(dlg).toContainText('코치 기록은 1건');
+  await expect(dlg).toContainText('OpenAI) 서버에 남은 대화는 30일 저장돼요');
+  await expect(dlg).toContainText('이 프로젝트에만 적용돼요');
+  await expect(page.locator('#coach-change-cancel')).toBeFocused(); // 엔터를 잘못 눌러도 취소
+
+  // 취소 → 선택이 원래대로, 연결 설정은 그대로
+  await page.locator('#coach-change-cancel').click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator('#project-connection')).toHaveValue('');
+  // Esc도 취소
+  await page.selectOption('#project-connection', b);
+  await expect(dlg).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator('#project-connection')).toHaveValue('');
+  const n = calls.length;
+  expect(await page.evaluate(async (pid) => (await (await import('/js/db.js')).get('projects', pid)).connectionId ?? null, id)).toBeNull();
+
+  // 확인 → 바뀌고, 다음 요청은 B(Gemini)로 새 대화 + 최근 기록을 같이 보낸다
+  await page.selectOption('#project-connection', b);
+  await page.locator('#coach-change-ok').click();
+  await expect(page.locator('.toast', { hasText: '이 프로젝트의 AI 연결을 바꿨어요' }).first()).toBeVisible();
+  await expect(page.locator('#project-connection')).toHaveValue(b);
+  expect(calls.length).toBe(n); // 바꾸는 것 자체는 AI를 부르지 않는다
+  await ask(page, '자전거');
+  expect(formatOf(calls.at(-1).url)).toBe('interactions');
+  expect(calls.at(-1).body.previous_interaction_id).toBeUndefined();
+  expect(promptOf(calls.at(-1).body)).toContain('고양이');
 });
