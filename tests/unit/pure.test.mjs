@@ -129,7 +129,7 @@ test('parseBackup validates and whitelists', () => {
 
 test('이미지 지시문 프롬프트: 스타일 시트·목표를 담고, 코치 대화용 "그림을 생성하지 않는다" 원칙은 섞지 않는다', () => {
   const p = { goal: '동화풍 캐릭터', styleDesc: '', styleSheet: '| 항목 | 규칙 |\n| 비율 | 1:5 |', mySheet: '' };
-  for (const n of [4, 5]) {
+  for (const n of [3, 4]) { // 5단계(변주 소재)는 그림체를 빼는 예외: track-d.test.mjs
     const sys = buildImageBriefPrompt(p, n);
     assert.ok(sys.includes('| 비율 | 1:5 |') && sys.includes('동화풍 캐릭터'));
     assert.ok(sys.includes(IMAGE_BRIEF_RULES) && !sys.includes('그림을 생성하거나'));
