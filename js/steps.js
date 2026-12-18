@@ -171,20 +171,24 @@ ${lines.join('\n')}
 이 흐름을 피드백에 써: 나아진 점은 구체적으로 짚어 칭찬하고, 오래 그대로인 약점은 지난번과 다른 방법으로 처방해. 이미 한 처방을 그대로 되풀이하지 마.`;
 }
 
-/** Common principles + project context + this step's reference sheet. */
-export function buildSystemPrompt(project, n, { guide = true, records } = {}) {
+/**
+ * Common principles + project context + this step's reference sheet.
+ * scoring: 진단·졸업 시험 채점. 지금 수준·지난 점수·Procreate 안내 없이 그림만 보고 매기게 한다 (점수가 과거에 끌려가지 않게).
+ */
+export function buildSystemPrompt(project, n, { guide = true, records, scoring = false } = {}) {
   const step = stepOf(n);
   const parts = [COACH_PRINCIPLES];
-  if (guide) parts.push(PROCREATE_GUIDE); // 세션 연결은 대신 첫 턴에 PROCREATE_PREAMBLE로 한 번만 보낸다
+  const lv = n >= 3 && !scoring; // 진단(2단계)·채점은 지금 수준·지난 점수에 끌려가지 않게 수준 지침·성장 기록·수준별 초점을 뺀다
+  if (guide && !scoring) parts.push(PROCREATE_GUIDE); // 세션 연결은 대신 첫 턴에 PROCREATE_PREAMBLE로 한 번만 보낸다
   if (project.goal?.trim()) parts.push(`## 학습 목표\n${project.goal.trim()}`);
   if (project.styleDesc?.trim()) parts.push(`## 그림체 설명\n${project.styleDesc.trim()}`);
-  if (n >= 3 && project.level?.current) parts.push(levelBrief(project.level.current)); // 진단(2단계)은 지금 수준에 끌려가지 않게 뺀다
-  const growth = n >= 3 && records ? growthBrief(project, records) : ''; // 진단(2단계)은 지난 점수에 끌려가지 않게 뺀다
+  if (lv && project.level?.current) parts.push(levelBrief(project.level.current));
+  const growth = lv && records ? growthBrief(project, records) : '';
   if (growth) parts.push(growth);
   if (step?.sheet && project[step.sheet]?.trim())
     parts.push(`## 기준 시트: ${step.sheet === 'mySheet' ? '내 스타일 시트 v1' : '스타일 시트'}\n${project[step.sheet].trim()}`);
   if (step?.role) {
-    const focus = n >= 3 ? stepFocus(project.level?.current, step.key) : '';
+    const focus = lv ? stepFocus(project.level?.current, step.key) : '';
     parts.push(`## 이번 단계: ${step.n}. ${step.title}\n${step.role}${focus ? `\n이 수준에서 이번 단계의 초점: ${focus}` : ''}`);
   }
   return parts.join('\n\n');

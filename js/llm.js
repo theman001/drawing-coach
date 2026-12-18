@@ -225,6 +225,8 @@ function httpErrorBase(status, json, raw, cfg) {
   // Gemini answers a bad key with 400 + "API key not valid"
   if (status === 401 || status === 403 || (status === 400 && /api[ _-]?key/i.test(detail)))
     return new LLMError(`API 키가 통과되지 않았어요. 키를 다시 확인하고, 결제/권한이 켜져 있는지 봐 주세요.${tail}`, 'auth');
+  if (json?.error?.code === 'context_length_exceeded') // OpenAI names it (HTTP 400 or a stream event); other platforms' wording is unverified
+    return new LLMError(`보낸 내용이 모델이 한 번에 읽을 수 있는 양을 넘었어요. 이미지 수를 줄이거나 '새 대화로 시작'을 눌러 주세요.${tail}`, 'context');
   if (status === 404)
     return new LLMError(`모델이나 주소를 찾지 못했어요. 모델명 "${cfg.model}"과 Base URL을 확인해 주세요.${tail}`, 'not_found');
   if (status === 429)
@@ -299,6 +301,9 @@ export const SESSION_KEEP = {
 /** Days a platform keeps the chat, when it is the same for every key (Gemini differs: paid 55 days, free 1 day, unknown here). */
 export const SESSION_DAYS = { openai: 30, xai: 30 };
 
+/** ponytail: draft number. A continued chat re-bills every earlier turn (images too), so after this many turns the app starts a fresh one with the local history. */
+export const SESSION_TURNS = 15;
+
 /** The server-side-chat API a connection uses, or null (others send every turn on their own). */
 const sessionFormat = (cfg) => (cfg?.provider === 'openai' || cfg?.provider === 'xai' ? 'responses' : providerOf(cfg?.provider)?.format === 'gemini' ? 'interactions' : null);
 
@@ -310,8 +315,8 @@ export const canSession = (cfg) => !!sessionFormat(cfg);
  *   history (optional): text of earlier local records, sent with the first turn of a chat that replaces a lost one.
  *   previousId '' = first turn: `preamble` (the Procreate guide) goes in front of the text, once, and then lives in the
  *   server's history. A continuing chat the server no longer knows (expired, deleted) restarts once with the preamble.
- *   onId(id) hears the new interaction id only after a fully completed call. onReset() after the restart worked
- *   (so the old chat was the problem).
+ *   onId(id) hears the new interaction id only after a fully completed call. onReset(err) after the restart worked
+ *   (so the old chat was the problem); err is why the old chat failed (code 'context' = it grew too long).
  */
 export async function callLLM(cfg, { system = '', text = '', images = [] } = {}, { timeoutMs = TIMEOUT_MS, onDelta, session } = {}) {
   const prov = providerOf(cfg?.provider);
@@ -361,12 +366,14 @@ export async function callLLM(cfg, { system = '', text = '', images = [] } = {},
     // on a continued chat gets one fresh start. If that fails too, its error is what the user sees (the cause was
     // not the old id) and the saved chat stays. Key problems (401/403), limits and outages are never retried.
     // OpenAI names the cause (checked live: a deleted id gives previous_response_not_found, an id it never stored gives
-    // previous_response_not_persisted); a 400 context_length_exceeded or a bad image must not drop the chat.
+    // previous_response_not_persisted); context_length_exceeded means the chat grew too long, so it restarts with the short local
+    // history too (if this turn alone is too long, the restart fails the same way and its message shows). A bad image must not drop the chat.
     // xAI answers an unknown or deleted id with 404 {code:'not-found'} (checked live); a wrong model name is a 404 too, so that restart fails the same way and its error shows.
-    const lost = format === 'responses' ? cfg.provider === 'xai' ? e.code === 'not_found' : ['previous_response_not_found', 'previous_response_not_persisted'].includes(e.apiCode) : ['not_found', 'bad_request'].includes(e.code);
+    const lost = format === 'responses' ? e.code === 'context' || (cfg.provider === 'xai' ? e.code === 'not_found' : ['previous_response_not_found', 'previous_response_not_persisted'].includes(e.apiCode))
+      : ['not_found', 'bad_request', 'context'].includes(e.code);
     if (!previousId || !lost) throw e;
     r = await run('');
-    session.onReset?.();
+    session.onReset?.(e);
   }
   if (chat && r.newId) session.onId?.(r.newId);
   return r.reply;
