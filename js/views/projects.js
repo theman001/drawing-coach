@@ -6,6 +6,8 @@ import { fmtShort, h, toast, uid } from '../ui.js';
 
 export const doneCount = (p) => STEPS.filter((s) => p.done?.[s.n]).length;
 export const firstOpenStep = (p) => STEPS.find((s) => !p.done?.[s.n]) || null;
+/** 수준별 회차: 승급할 때마다 3~6단계를 새로 돈다. 저장 필드 없이 승급 기록 수로 센다. 수준이 없으면 ''. */
+export const roundLabel = (p) => (p.level ? `회차 ${(p.level.history?.length ?? 0) + 1} · ${p.level.current}` : '');
 
 /** 코치 답장에서 "다음에 고칠 것: …" 한 줄을 뽑는다. 새 저장 필드 없이 화면에서 읽는다. */
 export const nextFix = (text) => (text || '').match(/다음에 고칠 것\s*[:：]\s*(.+)$/m)?.[1].replace(/\*+/g, '').trim() || '';
@@ -88,7 +90,7 @@ export async function projectsView(_, ctx) {
           STEPS.map((s) => h('span', { class: p.done?.[s.n] ? 'on' : s.n === open?.n ? 'cur' : '' }))),
         h('p', { class: 'progress-text' + (n === 6 ? ' done' : '') }, `${n} / 6 완료`),
         h('p', { class: 'now' }, open ? `${open.n}단계 ${open.title}` : '모든 단계 완료'),
-        h('p', { class: 'small muted' }, `${fmtShort(p.updatedAt)} 수정${p.level ? ` · 수준 ${p.level.current}` : ''}`),
+        h('p', { class: 'small muted' }, `${fmtShort(p.updatedAt)} 수정${p.level ? ` · ${roundLabel(p)}` : ''}`),
         menu));
   };
 
@@ -103,7 +105,7 @@ export async function projectsView(_, ctx) {
       h('div', { class: 'continue-body' },
         h('span', { class: 'mono-label' }, 'CONTINUE'),
         h('h2', {}, cur.name),
-        h('p', {}, `${open.n}단계 ${open.title} · ${doneCount(cur)} / 6 완료`),
+        h('p', {}, `${cur.level ? `${roundLabel(cur)} · ` : ''}${open.n}단계 ${open.title} · ${doneCount(cur)} / 6 완료`),
         fix && h('div', { class: 'fix-band' }, h('strong', {}, '다음에 고칠 것'), h('span', { class: 'hl' }, fix)),
         h('div', { class: 'row' }, h('a', { class: 'btn dark', href }, `${open.n}단계 이어서 하기`, icon('arrow-right', { size: 18 })))));
   };

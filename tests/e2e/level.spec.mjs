@@ -76,7 +76,7 @@ test('수준 진단: 진단 그림 만들기(호출 3번: 지시문·이미지·
   await page.goto(`/#/project/${id}/4`);
   await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 숙련');
   await page.goto('/#/projects');
-  await expect(page.locator('.project-card')).toContainText('수준 숙련');
+  await expect(page.locator('.project-card')).toContainText('회차 1 · 숙련');
 
   // 다시 진단하면 이전 결과가 점선으로 겹친다
   await page.goto(`/#/project/${id}/2`);

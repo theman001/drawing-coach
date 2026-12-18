@@ -3,10 +3,10 @@ import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP } from '../llm.js';
 import { md } from '../markdown.js';
-import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
+import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseRetry, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { levelCard, measured, radars } from './level.js';
-import { firstOpenStep, nextFix } from './projects.js';
+import { firstOpenStep, nextFix, roundLabel } from './projects.js';
 
 // 받침이 있으면(ㄹ 제외) '으로', 아니면 '로'
 const toward = (w) => { const k = (w.charCodeAt(w.length - 1) - 0xac00) % 28; return k && k !== 8 ? '으로' : '로'; };
@@ -240,7 +240,9 @@ export async function projectView([id, stepStr], ctx) {
     const old = project.level;
     if (old.current !== rec.meta.from) return; // 이미 올라갔다 (버튼을 두 번 눌러도 기록이 한 번만 쌓인다)
     const at = Date.now();
-    await save({ level: { ...old, current: rec.meta.target, at, history: [...(old.history ?? []), { from: old.current, to: rec.meta.target, examId: rec.id, at }] } });
+    // 새 수준은 새 회차: 3~6단계를 다시 돈다 (1·2단계 레퍼런스와 스타일 시트는 그대로 쓴다)
+    await save({ level: { ...old, current: rec.meta.target, at, history: [...(old.history ?? []), { from: old.current, to: rec.meta.target, examId: rec.id, at }] },
+      done: { ...project.done, 3: false, 4: false, 5: false, 6: false } });
     toast(`${rec.meta.target} 수준으로 올라갔어요. 축하해요!`, 'success');
     ctx.refresh();
   };
@@ -446,17 +448,23 @@ export async function projectView([id, stepStr], ctx) {
         fillStatus) : null;
       const picker = filePicker({ multiple: false, label: '내 모작을 고르거나 끌어다 놓으세요' });
       const memo = memoBox('copy-memo');
+      const method = methodPick('copy-method');
+      method.value = METHOD_DEFAULT;
+      const lastFix = nextFix(ofKind('copyFeedback')[0]?.text); // 다음 피드백이 지난번 "다음에 고칠 것"을 고쳤는지 먼저 본다
       return [fillBox, section('모작 피드백 받기',
         sheetWarning(),
         h('div', { class: 'pair' },
           h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '① 원본 고르기')), chooser.el),
           h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '② 내 모작 올리기')), picker.el)),
-        field('③ 메모 (선택)', memo),
+        lastFix && h('p', { class: 'small muted' }, `지난번 고칠 것: ${lastFix} — 이번 피드백에서 고쳤는지 먼저 봐 줘요.`),
+        field('③ 어떻게 그렸나요?', method),
+        h('p', { class: 'small muted' }, '원본은 옆에 띄워 두고 보며 그리는 게 좋아요. 트레이싱은 다 그린 뒤 차이를 확인할 때만 써요.'),
+        field('④ 메모 (선택)', memo),
         h('div', { class: 'row' }, aiBtn('모작 피드백 받기', () => {
           const [original] = chooser.selected();
           if (!original) return toast('원본을 골라 주세요.', 'warn');
           if (!picker.files.length) return toast('내 모작 이미지를 올려 주세요.', 'warn');
-          runAI({ kind: 'copyFeedback', text: PROMPTS.copyFeedback({ memo: memo.value, level: project.level?.current }), existing: [original], files: picker.files, fileKind: 'copy', meta: { originalId: original.id } });
+          runAI({ kind: 'copyFeedback', text: PROMPTS.copyFeedback({ memo: memo.value, level: project.level?.current, method: method.value, lastFix }), existing: [original], files: picker.files, fileKind: 'copy', meta: { originalId: original.id, method: method.value } });
         })),
         status)];
     },
@@ -464,6 +472,11 @@ export async function projectView([id, stepStr], ctx) {
     drill() {
       const feedback = recs.filter((r) => FEEDBACK_KINDS.includes(r.kind)).slice(0, 6);
       const latest = ofKind('drillAssign')[0];
+      // 재도전: 가장 최근 결과 확인이 "재도전할 과제: N번"을 남겼으면, 그때 확인한 과제 글과 번호를 새 과제 요청에 넘긴다
+      const check = ofKind('drillCheck')[0];
+      const nums = check ? parseRetry(check.text) : null;
+      const checked = nums?.length && recs.find((r) => r.id === check.meta?.assignmentId)?.text;
+      const retry = checked ? { assignment: checked, nums } : undefined;
       const picker = filePicker({ max: 4, label: '과제 결과를 고르거나 끌어다 놓으세요 (최대 4장)' });
       const memo = memoBox('drill-memo');
       const focus = h('input', { id: 'drill-focus', maxlength: 100, placeholder: '예: 손 비율, 눈꼬리 각도 (비우면 최근 과제·피드백 기준)' });
@@ -473,8 +486,9 @@ export async function projectView([id, stepStr], ctx) {
           h('p', { class: 'muted' }, feedback.length
             ? `최근 피드백 ${feedback.length}건에서 반복되는 약점을 찾아 20분짜리 과제 3개를 만들어요.`
             : '아직 피드백이 없어요. 스타일 시트를 바탕으로 기초 과제를 만들어 줄게요. (3단계 피드백을 먼저 받으면 더 정확해요!)'),
+          retry && h('p', { class: 'small muted', id: 'drill-retry-note' }, `지난 결과 확인에서 ${nums.map((x) => `${x}번`).join(', ')} 과제를 다시 하기로 했어요. 새 과제 맨 앞에 다듬어 넣어 줄게요.`),
           h('div', { class: 'row' }, aiBtn('과제 받기', () =>
-            runAI({ kind: 'drillAssign', text: PROMPTS.drillAssign({ feedback: feedback.map((r) => r.text) }) })))),
+            runAI({ kind: 'drillAssign', text: PROMPTS.drillAssign({ feedback: feedback.map((r) => r.text), retry }) })))),
         section('② 과제 결과 확인',
           latest
             ? h('p', { class: 'muted' }, `${fmtDate(latest.createdAt)}에 받은 과제를 기준으로 확인해요.`)
@@ -520,6 +534,7 @@ export async function projectView([id, stepStr], ctx) {
           const rules = ofKind('varyRules').find((r) => r.meta?.subject === s)?.text;
           runAI({ kind: 'practiceImage', draw: true, text: PROMPTS.practiceImage5({ subject: s, rules }), meta: { subject: s } });
         })),
+        h('p', { class: 'small muted' }, '소재 그림은 그림체를 입히지 않은 사진 같은 참고 그림이에요. 보고 내가 그림체로 옮겨 그리는 게 연습이에요. 누를 때만 만들고, 이미지 모델 요금이 들어요.'),
         h('h3', {}, '그린 다음엔 채점!'),
         picker.el,
         field('메모 (선택)', memo),
@@ -592,6 +607,7 @@ export async function projectView([id, stepStr], ctx) {
   // 제목이 "## …"로 나뉜 답장(적용 규칙, 일관성 체크)은 색 상자로. 인식 못 하면 그냥 마크다운이다.
   const TONES = [[/핵심|중요/, 'blue'], [/실수|흔들/, 'warn'], [/잘 지킨/, 'ok'], [/의식/, 'marker'], [/팁/, 'blue']];
   function body(r) {
+    if (r.kind === 'drillCheck' && parseRetry(r.text)) return md(r.text.replace(/^[ \t>*•-]*재도전할 과제.*$/gm, '')); // 재도전 줄은 아래 띠로 따로 보여 준다
     if (r.kind !== 'varyRules' && r.kind !== 'ownCheck') return md(r.kind === 'copyFeedback' ? r.text.replace(/^.*다음에 고칠 것\s*[:：].*$/m, '').replace(/^\W*점수\s*[:：].*$/m, '') : r.text); // 점수와 "다음에 고칠 것"은 큰 숫자·띠로 따로 보여 준다
     const [intro, ...parts] = r.text.split(/^#{2,4}[ \t]+/m);
     const boxes = parts.map((x) => { const [title, ...rest] = x.split('\n'); const tone = TONES.find(([re]) => re.test(title))?.[1]; return tone && { title: title.trim(), tone, text: rest.join('\n').trim() }; });
@@ -605,6 +621,7 @@ export async function projectView([id, stepStr], ctx) {
     const imgs = (r.imageIds || []).map((x) => imgById.get(x)).filter(Boolean);
     const score = r.meta?.score;
     const fix = r.kind === 'copyFeedback' && nextFix(r.text);
+    const again = r.kind === 'drillCheck' && parseRetry(r.text);
     const judged = r.kind === 'diagnosis' && judgeLevel(r.meta?.axes);
     const verdict = r.kind === 'exam' && examVerdict(r.meta?.axes, r.meta?.from);
     return h('article', { class: 'record', 'data-kind': r.kind },
@@ -632,6 +649,7 @@ export async function projectView([id, stepStr], ctx) {
         ? h('p', { class: 'small muted' }, `추정 수준 ${judged.level} · 재현도 ${judged.repro} · 기본기 ${judged.basic}`)
         : h('p', { class: 'hint warn' }, '열 항목 점수를 읽지 못했어요. "다시 받기"를 누르거나, 오른쪽 "내 실력"에서 수준을 직접 골라 주세요.')),
       fix && h('div', { class: 'fix-band' }, h('strong', {}, '다음에 고칠 것'), h('span', { class: 'hl' }, fix)),
+      again && h('div', { class: 'fix-band retry' }, h('strong', {}, '재도전할 과제'), h('span', {}, again.length ? again.map((x) => `${x}번`).join(', ') : '없음 · 다 달성했어요')),
       h('div', { class: 'row record-actions' },
         r.kind === 'dissect' && h('button', { type: 'button', class: 'btn', onclick: async () => {
           await save({ styleSheet: r.text, done: { ...project.done, 2: true } });
@@ -775,7 +793,7 @@ export async function projectView([id, stepStr], ctx) {
           h('label', { class: 'conn-pick' }, h('span', { class: 'muted small' }, 'AI 코치'), connSelect),
           keepNote, chatNote)
         : h('a', { href: '#/settings', class: 'btn small' }, 'AI 코치 연결하기')),
-    h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, stepper),
+    h('nav', { class: 'stepper-wrap', 'aria-label': '학습 단계' }, project.level && h('p', { class: 'mono-label round-label' }, roundLabel(project)), stepper),
     h('div', { class: 'step-layout' },
       h('div', { class: 'step-main' }, ...WORK[step.key]().filter(Boolean), records_),
       h('aside', { class: 'step-aside' }, coachNote, levelCard({ project, records: recs, exam: examState(project, recs), step: n, refresh: ctx.refresh, onPromote: promote, onPick: async (name) => {

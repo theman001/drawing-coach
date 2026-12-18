@@ -27,6 +27,18 @@ export function trendOf(lv, all) {
   return points.length >= 2 && trendBlock(points, marks);
 }
 
+/** 지난 회차: 승급 기록(history) 사이의 기록 수를 센다. 저장 필드 없이 계산한다. 승급한 적이 없으면 null. */
+export function pastRounds(lv, records) {
+  const hist = lv?.history ?? [];
+  if (!hist.length) return null;
+  const count = (kind, a, b) => records.filter((r) => r.kind === kind && r.createdAt >= a && r.createdAt < b).length;
+  return h('div', { class: 'level-rounds' }, h('h3', {}, '지난 회차'),
+    h('ul', { class: 'plain-list small' }, hist.map((x, i) => {
+      const a = i ? hist[i - 1].at : 0;
+      return h('li', {}, `회차 ${i + 1} · ${x.from}: 모작 ${count('copyFeedback', a, x.at)}장 · 드릴 ${count('drillCheck', a, x.at)}회 · 변주 ${count('varyScore', a, x.at)}장 · 졸업 시험 합격`);
+    })));
+}
+
 /**
  * project.level = { start, current, diagnosed, at, history }. exam: examState() 결과(없으면 null).
  * step: 지금 보고 있는 단계. onPick(name): 수준을 직접 바꿨을 때. onPromote(examRecord): 합격한 시험으로 올라갈 때. refresh(): 화면 다시 그리기.
@@ -68,6 +80,7 @@ export function levelCard({ project, records, exam, step, onPick, onPromote, ref
       h('span', {}, '직전 대신 처음 진단과 비교')),
     all.length === 1 && h('p', { class: 'small muted' }, '첫 측정이에요. 다음 측정부터 이전 결과와 겹쳐 비교해 줄게요.'),
     trendOf(lv, all),
+    pastRounds(lv, records),
     !lv?.diagnosed && !lv?.history?.length && step !== 2 && (project.styleSheet?.trim()
       ? h('p', { class: 'small' }, h('a', { href: `#/project/${project.id}/2` }, '2단계에서 수준 진단 받기'))
       : h('p', { class: 'small muted' }, '2단계에서 스타일 시트를 저장하면 진단을 받을 수 있어요.')),
