@@ -123,7 +123,7 @@ export async function projectView([id, stepStr], ctx) {
     const tick = () => {
       const s = Math.round((Date.now() - t0) / 1000);
       const [noun, verb] = draw ? [drawWhat(meta), phase === 'check' ? '점검' : phase === 'redraw' ? '다시 생성' : '생성'] : AI_WORK[kind] || ['코치 답장', '작성'];
-      aiSet('busy', `${noun} ${verb}중`, statusEl, s);
+      aiSet('busy', `${noun} ${verb}중`, draw ? statusEl : records_, s); // 글 답장은 "이 단계의 AI 기록" 맨 위 임시 카드에 실시간으로 써진다. 그림은 진행 문구가 있는 카드
       statusEl.textContent = draw
         ? (phase === 'check' ? `그림이 채점에 쓸 수 있는지 확인하는 중… ${s}초` : phase === 'redraw' ? `채점에 필요한 요소가 모자라 한 번 더 그리는 중… ${s}초 (최대 3분)`
           : painting ? `그림을 그리는 중… ${s}초 (최대 3분)` : `코치가 그릴 장면을 구상하는 중… ${s}초`)
