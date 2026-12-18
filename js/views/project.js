@@ -1,7 +1,7 @@
 import { byProject, del, delMany, get, getAll, getMeta, put, resolveConnection } from '../db.js';
 import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
-import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP } from '../llm.js';
+import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP, SESSION_TURNS } from '../llm.js';
 import { md } from '../markdown.js';
 import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
@@ -118,6 +118,7 @@ export async function projectView([id, stepStr], ctx) {
       let sent;
       let nextChat = ''; // the chat id to remember once this whole run has succeeded
       let chatStart = 0; // when this project's current chat began (records before it are not history)
+      let turns = 0; // successful turns in the chat nextChat belongs to
       if (draw) {
         reply = await callLLM(conn, { system: buildImageBriefPrompt(project, n), text });
         painting = true;
@@ -139,24 +140,35 @@ export async function projectView([id, stepStr], ctx) {
       } else {
         saved = files.length ? await saveImages(files, { projectId: id, step: n, kind: fileKind }) : [];
         sent = [...existing, ...saved];
-        // Gemini: 프로젝트마다 서버 대화 하나를 이어 가고, Procreate 안내는 첫 턴에만 보낸다 (시스템 프롬프트엔 안 넣는다).
-        const chat = canSession(conn);
-        const old = project.session; // the saved chat; undefined after "새 대화로 시작" (then nothing from before is sent)
+        // Gemini·OpenAI·xAI: 프로젝트마다 서버 대화 하나를 이어 가고, Procreate 안내는 첫 턴에만 보낸다 (시스템 프롬프트엔 안 넣는다).
+        // 진단·졸업 시험 채점과 그림체 해부(레퍼런스 최대 8장)는 대화 밖에서 한 번만 보낸다: 채점이 지난 칭찬·점수에 끌려가지 않게,
+        // 해부 그림이 대화에 남아 요청마다 다시 과금되지 않게. 해부 결과는 기록·스타일 시트로 다음 대화에 닿는다.
+        const scoring = kind === 'diagnosis' || kind === 'exam';
+        const chat = canSession(conn) && !scoring && kind !== 'dissect';
+        const old = chat ? project.session : undefined; // the saved chat; undefined after "새 대화로 시작" (then nothing from before is sent)
         // the chat belongs to one connection, one server address (editing the Base URL keeps the connection id) and one model,
         // and the platform forgets it after its retention time
         const usable = old && old.connId === conn.id && old.base === (conn.baseUrl || '') && (!old.model || old.model === conn.model)
           && !(SESSION_DAYS[conn.provider] && Date.now() - old.at > (SESSION_DAYS[conn.provider] - 1) * 864e5);
-        const history = chat && old ? buildHistory(recs, old.start ?? 0) : ''; // a chat that replaces a lost one starts with the local records
+        const full = usable && (old.turns ?? 0) >= SESSION_TURNS; // 앞 턴이 매번 다시 과금되니 길어진 대화는 새 대화로 정리한다
+        const history = old ? buildHistory(recs, old.start ?? 0) : ''; // a chat that replaces a lost one starts with the local records
         if (history && !usable) toast('이어 가던 대화를 쓸 수 없어서(보관 기간이 지났거나 연결·모델이 바뀌었어요) 최근 기록을 새 대화에 같이 보냈어요.', 'warn');
         chatStart = old ? old.start ?? 0 : Date.now();
+        let fresh = !usable || full;
+        const tidied = '대화가 길어져서 새 대화로 정리했어요. 최근 기록을 같이 보냈어요.';
         const session = chat && {
-          previousId: usable ? old.id : '',
+          previousId: fresh ? '' : old.id,
           preamble: PROCREATE_PREAMBLE,
           history, // also used when the server turns out to have lost the chat
           onId: (v) => { nextChat = v; },
-          onReset: () => toast('이어 가던 대화가 서버에서 사라져서 새 대화로 시작했어요. 최근 기록을 같이 보냈어요.', 'warn'),
+          onReset: (e) => { // e.code 'context': the chat grew past what the model reads at once
+            fresh = true;
+            toast(e?.code === 'context' ? tidied : '이어 가던 대화가 서버에서 사라져서 새 대화로 시작했어요. 최근 기록을 같이 보냈어요.', 'warn');
+          },
         };
-        reply = await callLLM(conn, { system: buildSystemPrompt(project, n, { guide: !chat, records: recs }), text, images: sent.map((i) => i.blob) }, { onDelta, session: session || undefined });
+        reply = await callLLM(conn, { system: buildSystemPrompt(project, n, { guide: !chat, records: recs, scoring }), text, images: sent.map((i) => i.blob) }, { onDelta, session: session || undefined });
+        if (full) toast(tidied, 'warn');
+        turns = fresh ? 1 : (old.turns ?? 0) + 1;
       }
       if (kind === 'varyScore' || kind === 'copyFeedback') meta.score = parseScore(reply) ?? undefined;
       let levelPatch; // 진단: 열 항목을 읽으면 기록에 점수를 남기고 수준을 정한다 (못 읽으면 기록만 남고 수준은 그대로)
@@ -176,7 +188,7 @@ export async function projectView([id, stepStr], ctx) {
         const v = examVerdict(axes, meta.from);
         if (v) { meta.axes = axes; meta.score = v.overall; }
       }
-      await save(nextChat ? { session: { connId: conn.id, base: conn.baseUrl || '', model: conn.model, id: nextChat, at: Date.now(), start: chatStart } } : undefined); // before the record: if this fails, the rollback below leaves no record pointing at a deleted image
+      await save(nextChat ? { session: { connId: conn.id, base: conn.baseUrl || '', model: conn.model, id: nextChat, at: Date.now(), start: chatStart, turns } } : undefined); // before the record: if this fails, the rollback below leaves no record pointing at a deleted image
       await put('records', {
         id: uid(), projectId: id, step: n, kind, text: reply, prompt: text, imageIds: sent.map((i) => i.id), meta,
         model: `${conn.name} · ${conn.model}${draw ? ` / ${conn.imageModel}` : ''}`, createdAt: Date.now(),
@@ -674,7 +686,7 @@ export async function projectView([id, stepStr], ctx) {
       } }, '새 대화로 시작'));
   // 기존 연결도 이제 서버에 대화가 저장되니, 첫 요청 전에도 항상 알린다 (설정 폼을 안 열어 본 사용자도 보게)
   const keep = canSession(curConn) && SESSION_KEEP[curConn.provider];
-  const keepNote = keep && h('p', { class: 'session-keep small muted' }, `코치와의 대화는 ${keep[0]} 서버에 ${keep[1]} 저장돼요.`);
+  const keepNote = keep && h('p', { class: 'session-keep small muted' }, `코치와의 대화는 ${keep[0]} 서버에 ${keep[1]} 저장돼요. 대화가 길수록 앞 내용을 매번 다시 읽어 요청마다 비용이 늘어서, ${SESSION_TURNS}번마다 새 대화로 정리해요.`);
   const connSelect = h('select', { id: 'project-connection', 'aria-label': '이 프로젝트에서 쓸 AI 연결' },
     h('option', { value: '' }, `기본 연결${conns.find((c) => c.id === defaultId) ? ` (${conns.find((c) => c.id === defaultId).name})` : ''}`),
     conns.map((c) => h('option', { value: c.id }, `${c.name} · ${c.model}`)));
