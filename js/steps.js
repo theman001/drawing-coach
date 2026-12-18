@@ -7,7 +7,8 @@ export const COACH_PRINCIPLES = `너는 그림체 학습을 돕는 드로잉 코
 - 피드백마다 팁 둘을 꼭 따로 준다: **그림 실력 팁**(드로잉 기본 스킬을 기르는 연습)과 **Procreate 꿀팁**(그 약점을 고치는 데 도움이 되는 Procreate 기능). 둘 다 이번 피드백에서 고른 가장 큰 약점을 겨냥하고, 서로 다른 내용이어야 한다.
 - 약점마다 원인을 가른다: 그림체 규칙을 안 지킨 것인지, 드로잉 기본 스킬(선·형태·비율·명암)이 모자란 것인지. 규칙을 안 지킨 거면 다음에 바로 할 고치는 법을, 스킬이 모자란 거면 그 스킬을 기르는 연습(무엇을·어떻게·몇 분·성공 기준)을 알려 준다.
 - 해부학 지적 중 확신이 낮은 것은 문장 끝에 "(확인 필요)"를 붙인다.
-- 답변은 한국어 마크다운으로 쓴다. 제목, 굵게, 목록, 표, 인용, 코드만 쓰고 링크·이미지·HTML은 쓰지 않는다.`;
+- 답변은 한국어 마크다운으로 쓴다. 제목, 굵게, 목록, 표, 인용, 코드만 쓰고 링크·이미지·HTML은 쓰지 않는다.
+- 요청이 답의 형식(마지막 줄에 쓸 것, 넣을 부분, "팁은 쓰지 마" 같은 것)을 정해 주면 위 원칙보다 그 요청의 형식을 따른다.`;
 
 /**
  * 학습자의 도구 안내. 공식 문서를 옮기지 않고 직접 쓴 짧은 메모다 (Procreate Handbook은 All rights reserved).
@@ -220,7 +221,8 @@ ${Object.values(AXES).map((g) => `- ${g.label} (${g.hint}): ${Object.values(g.it
 답은 이 순서로 써:
 1. 잘한 점 한두 문장 (구체적으로 칭찬하고 응원해 줘)
 2. 가장 먼저 고치면 좋을 점 1개와 고치는 법 (스킬이 모자란 거면 연습법까지)
-3. 마지막에 열 줄. 줄마다 항목 이름으로 시작해서 "항목: N/10 — 한 줄 근거" 형식으로 쓰고(그룹 제목을 줄 앞에 붙이지 마), 항목 이름은 위 목록과 똑같이 써. 이 형식의 줄은 답 맨 끝 열 줄에만 쓰고 다른 곳에서는 쓰지 마.`;
+3. 마지막에 열 줄. 줄마다 항목 이름으로 시작해서 "항목: N/10 — 한 줄 근거" 형식으로 쓰고(그룹 제목을 줄 앞에 붙이지 마), 항목 이름은 위 목록과 똑같이 써. 이 형식의 줄은 답 맨 끝 열 줄에만 쓰고 다른 곳에서는 쓰지 마.
+이번 답에는 팁(그림 실력 팁, Procreate 꿀팁)을 쓰지 마. 열 줄 뒤에는 아무것도 덧붙이지 마.`;
 
 /**
  * 진단·졸업 시험 때 어떻게 그렸는지(학습자가 고른다). 점수의 신뢰도가 달라지기 때문이다: 아래 레이어에 깔고 따라 그리면(트레이싱)
@@ -435,18 +437,18 @@ export const AXES = {
 };
 export const AXIS_KEYS = Object.values(AXES).flatMap((g) => Object.keys(g.items));
 
-const AXIS_TAIL = 15; // 답 맨 끝 열 줄 + 여유
+const AXIS_TAIL = 18; // 답 맨 끝 열 줄 + 표 머리 두 줄 + 여유
 /**
- * 답장에서 "항목: N/10" 줄을 읽어 { 키: 점수 }로. 항목마다 마지막 줄을 쓰고, 못 찾은 항목은 빠진다.
+ * 답장에서 "항목: N/10" 줄(목록 번호 "1."·"1)", 표 행 "| 항목 | N/10 |", "N점/10"·"N/10점"도)을 읽어 { 키: 점수 }로. 항목마다 마지막 줄을 쓰고, 못 찾은 항목은 빠진다.
  * SECURITY: 입력은 AI 응답(최대 20만 자)이라 줄 단위로 자르고 줄 길이를 제한한다. 패턴은 겹치는 반복 없이 선형으로 끝난다(ReDoS 방지).
  * 열 줄은 답 맨 끝에 쓰라고 시켰으니 끝 AXIS_TAIL줄만 읽는다: 앞부분(시트·그림 속 글을 따라 쓴 줄)에 섞인 점수는 무시한다.
  */
 export function parseAxes(text) {
   const esc = (t) => t.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   // 실제 모델은 그룹의 첫 줄에 그룹 제목을 붙이기도 한다("그림체 재현도 (…): 선/형태: 4/10"): 알려진 그룹 제목 접두만 허용한다
-  const group = `(?:(?:${Object.values(AXES).map((g) => esc(g.label)).join('|')})[^:：\\n]{0,30}[:：][ \\t*]*)?`;
+  const group = `(?:(?:${Object.values(AXES).map((g) => esc(g.label)).join('|')})[^:：|\\n]{0,30}[:：|][ \\t*]*)?`;
   const rows = Object.values(AXES).flatMap((g) => Object.entries(g.items)).map(([key, label]) =>
-    [key, new RegExp(`^[ \\t>*•-]*${group}${esc(label)}[ \\t*]*[:：][ \\t*]*(\\d+(?:\\.\\d+)?)[ \\t*]*\\/[ \\t]*10`)]);
+    [key, new RegExp(`^[ \\t>*•|-]*(?:\\d{1,2}[.)][ \\t*]*)?${group}${esc(label)}[ \\t*]*[:：|][ \\t*|]*(\\d+(?:\\.\\d+)?)[ \\t*]*(?:점[ \\t*]*)?\\/[ \\t]*10(?!\\d)`)]);
   const out = {};
   for (const line of String(text).split('\n').slice(-AXIS_TAIL)) {
     const l = line.slice(0, 200);
@@ -562,8 +564,16 @@ export const KIND_LABEL = {
   varyRules: '적용 규칙', varyScore: '일치도 채점', ownCheck: '일관성 체크', practiceImage: '연습 그림', diagnosis: '수준 진단',
 };
 
-/** Last "점수: N/10" in the text, clamped to 0..10; null when absent. */
+/**
+ * 끝 SCORE_TAIL개의 빈 줄 아닌 줄에서 마지막 "점수: N/10"(굵게, "N점/10", "N/10점" 허용)을 0..10으로 자른 값. 없으면 null.
+ * 프롬프트가 점수 줄을 맨 끝(또는 끝에서 두 번째)에 두라고 하니 본문의 "지난번 점수: 3/10" 같은 말은 읽지 않는다.
+ * SECURITY: AI 응답(최대 20만 자)이라 줄로 자르고 줄 길이를 제한한다. 패턴은 겹치는 반복이 없다(ReDoS 방지).
+ */
+const SCORE_TAIL = 5;
 export function parseScore(text) {
-  const all = [...String(text).matchAll(/점수\s*[:：]\s*\**\s*(\d+(?:\.\d+)?)\s*\**\s*\/\s*10/g)];
-  return all.length ? Math.min(10, Math.max(0, Number(all.at(-1)[1]))) : null;
+  const tail = String(text).split('\n').filter((l) => l.trim()).slice(-SCORE_TAIL);
+  let score = null;
+  for (const line of tail)
+    for (const m of line.slice(0, 300).matchAll(/점수[ \t*]*[:：][ \t*]*(\d+(?:\.\d+)?)[ \t*]*(?:점[ \t*]*)?\/[ \t]*10(?!\d)/g)) score = Math.min(10, Math.max(0, Number(m[1])));
+  return score;
 }
