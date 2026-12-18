@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP, SESSION_TURNS } from '../llm.js';
 import { md } from '../markdown.js';
-import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, perDrawing, scoreOf, TRACE_PENALTY, traceNote, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseRetry, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
+import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, lastFixOf, perDrawing, scoreOf, TRACE_PENALTY, traceNote, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseRetry, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { levelCard, measured, radars } from './level.js';
 import { firstOpenStep, nextFix, roundLabel } from './projects.js';
@@ -464,7 +464,7 @@ export async function projectView([id, stepStr], ctx) {
       const memo = memoBox('copy-memo');
       const method = methodPick('copy-method');
       method.value = METHOD_DEFAULT;
-      const lastFix = nextFix(ofKind('copyFeedback')[0]?.text); // 다음 피드백이 지난번 "다음에 고칠 것"을 고쳤는지 먼저 본다
+      const lastFix = lastFixOf(ofKind('copyFeedback')[0]?.text); // 다음 피드백이 지난번 "다음에 고칠 것"을 고쳤는지 먼저 본다
       return [fillBox, section('모작 피드백 받기',
         sheetWarning(),
         h('div', { class: 'pair' },
