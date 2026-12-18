@@ -69,6 +69,7 @@ test('진단·졸업 시험·해부는 대화 밖에서 한 번만 보내고(이
 
   // 수준을 정하고 점수를 쌓아 둔다 (채점에 끌려갈 재료)
   await page.selectOption('#level-pick', '기초');
+  page.once('dialog', (d) => d.accept()); // 수준이 이미 있으면 "코스 점수가 새로 쌓여요"를 묻는다 (클릭 전에 받는다)
   await page.getByRole('button', { name: '수준 바꾸기' }).click();
   await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 기초');
   const T = Date.now();
