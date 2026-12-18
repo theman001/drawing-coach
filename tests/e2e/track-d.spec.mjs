@@ -68,7 +68,7 @@ test('4단계: 결과 확인의 "재도전할 과제"가 띠로 보이고, 다�
   await expect(page.locator('.record[data-kind=drillAssign]')).toHaveCount(2);
   const ask = promptOf(calls.at(-1).body);
   expect(ask).toContain('1번 과제를 다시 하기로 했어');
-  expect(ask).toMatch(/<지난과제>\n## 반복되는 약점/);
+  expect(ask).toMatch(/<지난과제>\n> ## 반복되는 약점/); // 줄마다 인용 표시
   expect(ask.indexOf('재도전 과제')).toBeLessThan(ask.indexOf('연습 과제 3개'));
 });
 
