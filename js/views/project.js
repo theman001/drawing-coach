@@ -697,7 +697,6 @@ export async function projectView([id, stepStr], ctx) {
       `${keep ? '이어 온 대화는 이어지지 않고 ' : ''}새 대화로 시작해요. 이전 대화로는 돌아갈 수 없어요.`,
       notes ? `최근 코치 기록(글만)과 성장 요약만 새 코치에게 넘어가요. 그림은 넘어가지 않아요. (이 프로젝트의 코치 기록 ${notes}건)` : '아직 코치 기록이 없어서 넘길 내용은 없어요.',
       '말투와 채점 기준이 조금 달라질 수 있어요.',
-      keep && `이전 대화는 ${keep[0]} 서버에 ${keep[1]} 남아요.`,
       !to.imageModel && from.imageModel && '새 연결에는 이미지 생성 모델이 없어서 AI 그림 만들기는 쓸 수 없어요.',
     ].filter(Boolean);
     return new Promise((resolve) => {
