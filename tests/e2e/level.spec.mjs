@@ -303,6 +303,65 @@ test('졸업 시험: 점수가 쌓여야 응시 → 한 축 미달은 불합격 
   await expect(page.locator('.card', { hasText: '졸업 시험이 없어요' })).toBeVisible();
 });
 
+test('졸업 시험 2부 변주(숙련부터): 1부 합격 뒤 그림체 없는 소재 → 소재·레퍼런스·내 그림으로 채점 → 둘 다 합격해야 승급, 작품집에 두 부분', async ({ page }) => {
+  const calls = await mockLLM(page);
+  const id = await ready(page);
+  await page.selectOption('#level-pick', '숙련');
+  await page.getByRole('button', { name: '수준 바꾸기' }).click();
+  await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 숙련');
+  const T = Date.now();
+  await seed(page, [8, 8, 8].map((score, i) => ({ id: `s${i}`, projectId: id, step: 3, kind: 'copyFeedback', imageIds: [`i${i}`], meta: { score }, createdAt: T + i })));
+  await page.goto(`/#/project/${id}/6`);
+  const exam = page.locator('.card:not(.coach-note)', { has: page.locator('h2', { hasText: '졸업 시험' }) });
+  await expect(exam.locator('h2')).toHaveText('졸업 시험 1부: 따라 그리기');
+  await expect(page.locator('#exam-parts')).toHaveText('1부 따라 그리기: 아직 · 2부 변주: 아직');
+  const upload = async () => exam.locator('.dropzone input[type=file]').setInputFiles(await makeImages(page, 1));
+
+  // 1부: 기존 따라 그리기 (기본 답장 종합 6.7 ≥ 숙련 합격선 6) → 아직 승급 못 한다
+  await page.getByRole('button', { name: '시험 그림 만들기' }).click();
+  await expect(page.locator('.record[data-kind=practiceImage] .badge', { hasText: '시험 그림' })).toBeVisible();
+  await upload();
+  await page.getByRole('button', { name: '졸업 시험 제출' }).click();
+  await expect(page.locator('.record[data-kind=exam] .badge', { hasText: '합격' })).toBeVisible();
+  await expect(exam.locator('h2')).toHaveText('졸업 시험 2부: 변주');
+  await expect(page.locator('#exam-parts')).toHaveText('1부 따라 그리기: 합격 · 2부 변주: 아직');
+  await expect(page.locator('.level-exam')).toContainText('1부 따라 그리기에 합격했어요');
+  await expect(page.getByRole('button', { name: /수준으로 올라가기/ })).toHaveCount(0);
+
+  // 2부 소재 그림: 그림체·스타일 시트 없는 지시문, 검수 없이 호출 2번
+  let n0 = calls.length;
+  await page.getByRole('button', { name: '소재 그림 만들기' }).click();
+  await expect(page.locator('.record[data-kind=practiceImage] .badge', { hasText: '시험 소재' })).toBeVisible();
+  expect(calls.length - n0).toBe(2);
+  expect(promptOf(calls[n0].body)).toContain('졸업 시험(변주)용 소재 그림');
+  expect(systemOf(calls[n0].body)).not.toContain('외곽선은 안쪽 선보다');
+  expect(systemOf(calls[n0].body)).toContain('그림체를 입히지 않는다');
+
+  // 2부 제출: 소재 + 레퍼런스 2장 + 내 그림 4장, 대화 밖 채점
+  n0 = calls.length;
+  await upload();
+  await page.getByRole('button', { name: '변주 시험 제출' }).click();
+  await expect(page.locator('.record[data-kind=exam]')).toHaveCount(2);
+  const body = calls[n0].body;
+  expect(promptOf(body)).toContain('그 사이 2장은 이 그림체의 레퍼런스');
+  expect(JSON.stringify(body).match(/"type":"(input_image|image_url)"/g)).toHaveLength(4);
+  expect(body.previous_response_id).toBeUndefined();
+  await expect(page.locator('.record[data-kind=exam]').first().locator('.badge', { hasText: '변주' })).toBeVisible();
+  await expect(exam).toContainText('합격했어요!');
+  await page.getByRole('button', { name: '응용 수준으로 올라가기' }).click();
+  await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 응용');
+
+  // 작품집: 숙련 졸업 작품 하나에 1부·2부, 백업에 part가 남는다
+  await page.goto(`/#/project/${id}/portfolio`);
+  const work = page.locator('.rp-work');
+  await expect(work).toHaveCount(1);
+  await expect(work.locator('h3')).toHaveText(['1부 따라 그리기', /2부 변주/]);
+  await expect(work.locator('.rp-fig.rp-mine')).toHaveCount(2);
+  await expect(work.locator('figcaption', { hasText: '시험 소재 (그림체 없음)' })).toHaveCount(1);
+  const backup = await page.evaluate(async () => (await import('/js/backup.js')).buildBackup());
+  expect(backup.records.filter((r) => r.meta?.part === 'vary').map((r) => r.kind).sort()).toEqual(['exam', 'practiceImage']);
+});
+
 test('수준을 모르면 졸업 시험 대신 안내만 보인다', async ({ page }) => {
   await mockLLM(page);
   const id = await ready(page);
@@ -469,11 +528,13 @@ test('그린 방식: 진단·시험 제출 때 고르고 프롬프트에 실리�
   await expect(card.locator('.badge', { hasText: '트레이싱' })).toBeVisible();
   expect(promptOf(calls.at(-1).body)).toContain('그린 방식: 깔고 따라 그림 (트레이싱). 원본을 아래 레이어에 깔고 투명도를 낮춰');
 
-  // 졸업 작품집·다운로드에도 태그, 백업에는 방식이 남는다
+  // 졸업 작품집·다운로드에도 태그, 백업에는 방식이 남는다 (숙련 작품은 2부 변주까지 붙어야 하니 합격한 변주를 하나 넣는다)
+  await seed(page, [{ id: 'v1', projectId: id, step: 6, kind: 'exam', meta: { part: 'vary', from: '숙련', target: '응용', axes: Object.fromEntries(['line', 'ratio', 'shade', 'color', 'texture', 'comp', 'steady', 'observe', 'sense', 'tone'].map((k) => [k, 8])) }, createdAt: Date.now() }]);
   await page.goto(`/#/project/${id}/portfolio`);
-  await expect(page.locator('.rp-verdict')).toContainText('합격');
-  await expect(page.locator('.rp-verdict .rp-tag')).toHaveText('트레이싱');
-  await expect(page.locator('.rp-verdict')).toContainText('트레이싱이라 재현도 −2');
+  const copyVerdict = page.locator('.rp-verdict').first();
+  await expect(copyVerdict).toContainText('합격');
+  await expect(page.locator('.rp-verdict .rp-tag')).toHaveText('트레이싱'); // 변주는 옆에 띄워 그려 태그가 없다
+  await expect(copyVerdict).toContainText('트레이싱이라 재현도 −2');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /다운로드/ }).click()]);
   const html = await (await import('node:fs/promises')).readFile(await download.path(), 'utf8');
   expect(html).toContain('트레이싱');

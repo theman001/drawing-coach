@@ -23,7 +23,7 @@ description: 드로잉 코치 6단계(수집·해부·모작·드릴·변주·�
 ## 주의점 (깨지기 쉬운 계약)
 1. **답장 끝 줄과 파서는 한 쌍이다.** 하나를 바꾸면 다른 하나와 테스트(`tests/unit/pure.test.mjs`, `track-*.test.mjs`)도 바꾼다.
    - `varyScore` 마지막 줄·`copyFeedback` 끝에서 두 번째 줄 "점수: N/10" ↔ `parseScore` (빈 줄 아닌 **끝 5줄**만 읽는다)
-   - 진단·졸업 시험의 끝 열 줄 ↔ `parseAxes` (**끝 18줄**만, 항목 이름 정확히 일치). 그래서 `axisAsk`는 팁을 금지하고 열 줄 뒤에 아무것도 못 쓰게 한다
+   - 진단·졸업 시험(1부 `exam`, 2부 `examVary`)의 끝 열 줄 ↔ `parseAxes` (**끝 18줄**만, 항목 이름 정확히 일치). 그래서 `axisAsk`는 팁을 금지하고 열 줄 뒤에 아무것도 못 쓰게 한다
    - `copyFeedback` 마지막 줄 "다음에 고칠 것:" ↔ `lastFixOf`(성장 요약·다음 모작 피드백, **끝 3줄**만)와 화면의 `nextFix`
    - `drillCheck` 마지막 줄 "재도전할 과제: N번 | 없음" ↔ `parseRetry` (끝 5줄)
 2. **`PROMPTS.copyFeedback`의 "다음에 고칠 것:" 줄**은 4단계 드릴이 반복 약점을 찾는 재료다. 빼지 않는다.

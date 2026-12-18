@@ -111,7 +111,7 @@ export const STEPS = [
   {
     n: 6, key: 'own', title: '자기화', short: '내 스타일 시트 v1', sheet: 'mySheet',
     goal: '배운 규칙을 내 것으로 정리하고, 졸업 시험으로 다음 수준에 도전해요.',
-    todo: ['2단계 스타일 시트를 불러와 내 스타일 시트 v1로 고쳐 써요.', '내 시트로 새 그림 2~4장을 그려 올려요.', '졸업 시험: 이 수준의 모작·변주 점수 3장 평균이 기준에 닿으면 새 시험 그림을 따라 그려 채점받아요. 합격하면 다음 수준으로 올라갈 수 있고, 합격작은 졸업 작품집에 남아요.'],
+    todo: ['2단계 스타일 시트를 불러와 내 스타일 시트 v1로 고쳐 써요.', '내 시트로 새 그림 2~4장을 그려 올려요.', '졸업 시험: 이 수준의 모작·변주 점수 3장 평균이 기준에 닿으면 새 시험 그림을 따라 그려 채점받아요. 숙련부터는 그림체 없는 소재를 내 힘으로 그림체에 옮기는 변주 시험도 붙어야 해요. 합격하면 다음 수준으로 올라갈 수 있고, 합격작은 졸업 작품집에 남아요.'],
     criteria: '직접 완료 표시 (새 그림 2~4장, 장당 30~60분 · 졸업 시험은 수준을 올릴 때 따로 봐요)',
     role: '이번 단계는 자기화야. 학습자의 "내 스타일 시트"를 기준으로 여러 그림 사이의 일관성을 봐.',
   },
@@ -157,7 +157,7 @@ export function growthBrief(project, records = []) {
   if (meas.length) {
     lines.push(`- 수준 측정(오래된 것부터, 앱이 계산): ${meas.slice(-5).map((r) => {
       const j = judgeLevel(r.meta.axes, r.meta.method);
-      return `${day(r.createdAt)} ${r.kind === 'exam' ? '졸업 시험' : '진단'}${r.meta.method === 'trace' ? '(트레이싱)' : ''} 재현도 ${j.repro}·기본기 ${j.basic}·종합 ${j.overall}`;
+      return `${day(r.createdAt)} ${r.kind === 'exam' ? (examPart(r) === 'vary' ? '졸업 시험(변주)' : '졸업 시험') : '진단'}${r.meta.method === 'trace' ? '(트레이싱)' : ''} 재현도 ${j.repro}·기본기 ${j.basic}·종합 ${j.overall}`;
     }).join(' / ')}`);
     const [first, last] = [meas[0].meta.axes, meas.at(-1).meta.axes];
     const rank = (axes) => Object.keys(label).map((k) => [label[k], axes[k]]).sort((a, b) => a[1] - b[1]);
@@ -214,8 +214,8 @@ ${STYLE_RULE}
 - 학습자가 정한 약점 또는 그릴 대상을 그림의 중심에 둔다.
 - 지시문은 영어 평문으로, 120단어 이내로 쓴다. 인사말·설명·마크다운 없이 지시문만 출력한다.`;
 
-export function buildImageBriefPrompt(project, n) {
-  const neutral = n === 5; // 변주 소재: 그림체 설명·스타일 시트를 아예 넣지 않는다 (넣으면 새어 들어간다)
+export function buildImageBriefPrompt(project, n, { neutral = n === 5 } = {}) {
+  // neutral: 5단계·변주 시험 소재. 그림체 설명·스타일 시트를 아예 넣지 않는다 (넣으면 새어 들어간다)
   const parts = [neutral ? IMAGE_BRIEF_RULES.replace(STYLE_RULE, NEUTRAL_RULE) : IMAGE_BRIEF_RULES];
   if (project.goal?.trim()) parts.push(`## 학습 목표\n${project.goal.trim()}`);
   if (!neutral && project.styleDesc?.trim()) parts.push(`## 그림체 설명\n${project.styleDesc.trim()}`);
@@ -407,6 +407,18 @@ ${sheetBlock(sheet)}
 "${to}" 수준이 요구하는 실력: ${LEVELS.find((l) => l.name === to)?.skills}. 합격 여부는 내가 점수로 계산하니까 합격·불합격은 말하지 마.
 ${axisAsk()}`,
 
+  // 졸업 시험 2부(변주, VARY_EXAM 수준만): 그림체 없는 소재를 학습자가 직접 그림체로 옮긴다. 모작으로는 못 재는 전이(새 대상에 그림체 적용)를 본다.
+  practiceImageExamVary: ({ to }) => `졸업 시험(변주)용 소재 그림 한 장의 이미지 지시문을 써 줘. 학습자가 이 소재를 보고, 그림체 예시 없이 직접 자기가 배우는 그림체로 옮겨 그려서 "${to}" 수준을 넘는지 보는 시험이야.
+- 소재 난이도: ${LEVELS.find((l) => l.name === to)?.exam ?? '중간 난이도'}.
+- 그림체는 입히지 마. 사실적인 사진 같은 참고 그림이나 단순한 중립 선 연구로, 형태·자세·빛의 방향이 또렷하게 보이게.
+- 글자·로고·워터마크·여러 컷은 넣지 마.`,
+
+  examVary: ({ sheet, memo, from, to, method, refs = 0 }) => `첫 번째 이미지는 졸업 시험(변주)의 소재 그림이야. 그림체가 없는 중립 참고 그림이고, 나는 그림체 예시 없이 이 소재를 직접 이 그림체로 옮겨 그렸어. ${refs ? `마지막 이미지가 내 그림이고, 그 사이 ${refs}장은 이 그림체의 레퍼런스야.` : '두 번째 이미지가 내 그림이야.'} "${from}" 수준을 마치고 다음 수준인 "${to}"에 도전하는 졸업 시험의 두 번째 부분(변주)이야.${memoLine(memo)}${methodLine(method)}
+${sheetBlock(sheet)}
+"${to}" 수준이 요구하는 실력: ${LEVELS.find((l) => l.name === to)?.skills}. 합격 여부는 내가 점수로 계산하니까 합격·불합격은 말하지 마.
+이번 채점에서 항목의 뜻: 그림체 재현도는 소재를 ${refs ? '레퍼런스·' : ''}스타일 시트와 같은 그림체로 옮겼는지(구도는 소재를 이 그림체다운 화면으로 담았는지), 드로잉 기본기는 소재 그림을 얼마나 잘 관찰해 옮겼는지야. 소재 그림과 그림체가 다른 건 당연하니 감점하지 마.
+${axisAsk()}`,
+
   ownCheck: ({ count, memo }) => `첨부한 ${count}장은 내 스타일 시트로 새로 그린 그림들이야.${memoLine(memo)}
 내 시트를 기준으로 그림들 사이의 일관성을 체크해 줘. 아래 다섯 제목을 그대로 써:
 ## 흔들리는 항목
@@ -530,7 +542,13 @@ export function judgeLevel(axes, method) {
 export const GRAD = { 기초: 4, 숙련: 6, 응용: 8 };
 /** 응시 자격 기준(코스 점수 평균). 현재 수준 → 점수. 초안이라 써 보며 조정한다. */
 export const ELIGIBLE = { 기초: 6, 숙련: 7, 응용: 8 };
-export const COURSE_RUNS = 3; // 코스 점수는 최근 이만큼의 모작·변주 점수 평균
+export const COURSE_RUNS = 3;
+/** 졸업 시험에 2부 변주까지 보는 수준(현재 수준). 기초→숙련은 선·비율·명암이라 따라 그리기로 잴 수 있고, 응용·완성이 요구하는 새 대상 관찰·자기화는 모작으로 못 잰다. */
+export const VARY_EXAM = ['숙련', '응용'];
+/** 이 수준의 졸업 시험 부분: 따라 그리기(copy)만, 또는 따라 그리기 + 변주(vary). 둘 다 합격해야 올라간다. */
+export const examParts = (from) => (VARY_EXAM.includes(from) ? ['copy', 'vary'] : ['copy']);
+/** 시험 기록의 부분. meta.part가 없는 옛 기록은 따라 그리기다. */
+export const examPart = (r) => (r.meta?.part === 'vary' ? 'vary' : 'copy'); // 코스 점수는 최근 이만큼의 모작·변주 점수 평균
 
 /** 이 수준에서(since 이후) 받은 모작·변주 점수의 최근 COURSE_RUNS장(같은 그림은 한 번, 트레이싱은 할인) → { n, avg } */
 export function courseScore(records, since = 0) {
@@ -555,7 +573,8 @@ export function examVerdict(axes, from, method) {
 
 /**
  * 졸업 시험 상태. 수준이 없으면 null, 가장 높은 수준이면 { top: true }.
- * line: 시험 합격선, need: 응시 기준. eligible: 이 수준에서 받은 점수 3장의 평균이 응시 기준 이상(점수가 유지되는 한 재응시 가능). pending: 합격했지만 아직 올라가지 않은 시험 기록.
+ * line: 시험 합격선, need: 응시 기준. parts: { copy, vary? } 이번 회차에 합격한 부분별 시험(없으면 null). pending은 모든 부분이 합격했을 때 따라 그리기 시험.
+ * eligible: 이 수준에서 받은 점수 3장의 평균이 응시 기준 이상(점수가 유지되는 한 재응시 가능). pending: 합격했지만 아직 올라가지 않은 시험 기록.
  * 합격은 저장된 값이 아니라 axes에서 다시 계산한다.
  */
 export function examState(project, records) {
@@ -567,13 +586,17 @@ export function examState(project, records) {
   const [line, need] = [GRAD[lv.current], ELIGIBLE[lv.current]];
   const course = courseScore(records, since);
   const promoted = new Set((lv.history ?? []).map((x) => x.examId));
-  const pending = records.filter((r) => r.kind === 'exam' && r.createdAt >= since && r.meta?.from === lv.current && r.meta?.target === to
+  const passed = (part) => records.filter((r) => r.kind === 'exam' && examPart(r) === part && r.createdAt >= since && r.meta?.from === lv.current && r.meta?.target === to
     && examVerdict(r.meta.axes, lv.current, r.meta.method)?.pass && !promoted.has(r.id)).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
-  return { to, line, need, course, eligible: course.n >= COURSE_RUNS && course.avg >= need, pending };
+  const parts = Object.fromEntries(examParts(lv.current).map((p) => [p, passed(p)]));
+  // 승급 기록(history.examId)은 따라 그리기 시험을 가리킨다. 변주 짝은 graduationWorks가 승급 시각으로 찾는다.
+  const pending = Object.values(parts).every(Boolean) ? parts.copy : null;
+  return { to, line, need, course, eligible: course.n >= COURSE_RUNS && course.avg >= need, parts, pending };
 }
 
 /**
- * 졸업 작품 = 합격한 졸업 시험 기록. 시작 수준부터 현재 수준까지, 수준마다 하나 → [{ level, record, verdict }] 낮은 수준 순.
+ * 졸업 작품 = 합격한 졸업 시험 기록. 시작 수준부터 현재 수준까지, 수준마다 하나 → [{ level, record, verdict, vary }] 낮은 수준 순.
+ * record는 따라 그리기 시험, vary는 같은 수준의 합격한 변주 시험 { record, verdict } (VARY_EXAM 수준만, 승급했으면 승급 전 것).
  * 현재 수준의 합격작은 승급 전이라도 확정이다(그래서 "현재 직전"까지만이 아니라 합격한 것까지). 한 수준에 합격작이 여럿이면
  * 승급에 쓴 시험(history.examId), 없으면 가장 최근 합격작. 합격은 axes에서 다시 계산한다.
  */
@@ -584,10 +607,15 @@ export function graduationWorks(project, records) {
   if (a < 0 || b < 0) return [];
   const used = new Set((lv.history ?? []).map((x) => x.examId));
   const works = [];
+  const ok = (level, part) => records.filter((r) => r.kind === 'exam' && examPart(r) === part && r.meta?.from === level && examVerdict(r.meta.axes, level, r.meta.method)?.pass);
+  const pair = (r) => r && { record: r, verdict: examVerdict(r.meta.axes, r.meta.from, r.meta.method) };
   for (const level of LEVEL_NAMES.slice(a, b + 1)) {
-    const passed = records.filter((r) => r.kind === 'exam' && r.meta?.from === level && examVerdict(r.meta.axes, level, r.meta.method)?.pass)
-      .sort((x, y) => (used.has(y.id) - used.has(x.id)) || (y.createdAt - x.createdAt));
-    if (passed[0]) works.push({ level, record: passed[0], verdict: examVerdict(passed[0].meta.axes, level, passed[0].meta.method) });
+    const passed = ok(level, 'copy').sort((x, y) => (used.has(y.id) - used.has(x.id)) || (y.createdAt - x.createdAt));
+    if (!passed[0]) continue;
+    const up = (lv.history ?? []).find((x) => x.examId === passed[0].id);
+    const vary = examParts(level).includes('vary') ? ok(level, 'vary').filter((r) => !up || r.createdAt <= up.at).sort((x, y) => y.createdAt - x.createdAt)[0] : null;
+    if (examParts(level).includes('vary') && !vary && !up) continue; // 승급 전에는 두 부분이 다 붙어야 졸업 작품 (변주 이전에 올라간 옛 승급은 따라 그리기만)
+    works.push({ level, ...pair(passed[0]), vary: pair(vary) || null });
   }
   return works;
 }

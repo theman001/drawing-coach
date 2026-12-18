@@ -8,7 +8,7 @@ let cmpFirst = false; // "처음 진단과 비교" 선택 (화면을 다시 그�
 
 /** 열 항목이 다 읽힌 진단·졸업 시험 기록, 최신순 */
 export const measured = (records) => records.filter((r) => (r.kind === 'diagnosis' || r.kind === 'exam') && judgeLevel(r.meta?.axes)).sort((a, b) => b.createdAt - a.createdAt);
-const kindOf = (r) => (r.kind === 'exam' ? '시험' : '진단');
+const kindOf = (r) => (r.kind === 'exam' ? (r.meta?.part === 'vary' ? '변주 시험' : '시험') : '진단');
 
 /** 레이더 차트 2개(재현도·기본기). now는 진하게, prev는 점선으로 겹친다. */
 export function radars(now, prev, tags = ['이번', '이전']) {
@@ -71,7 +71,8 @@ export function levelCard({ project, records, exam, step, onPick, onPromote, ref
           h('p', {}, h('strong', {}, '합격했어요!'), ` ${exam.to} 수준으로 올라갈까요? 합격한 시험은 졸업 작품으로 남아요.`),
           step === 6 ? h('p', { class: 'small muted' }, '아래 "졸업 시험"에서 올라갈 수 있어요.') : h('button', { type: 'button', class: 'btn primary', onclick: () => onPromote(exam.pending) }, `${exam.to} 수준으로 올라가기`))
         : exam.eligible
-          ? (step === 6 ? h('p', { class: 'small' }, '아래 "졸업 시험"에서 응시해요.') : h('p', { class: 'small' }, h('a', { href: `#/project/${project.id}/6` }, '6단계에서 졸업 시험 보기')))
+          ? (exam.parts.copy && 'vary' in exam.parts ? h('p', { class: 'small' }, '1부 따라 그리기에 합격했어요. ', step === 6 ? '아래에서 2부 변주 시험을 봐요.' : h('a', { href: `#/project/${project.id}/6` }, '6단계에서 2부 변주 시험 보기'))
+            : step === 6 ? h('p', { class: 'small' }, '아래 "졸업 시험"에서 응시해요.') : h('p', { class: 'small' }, h('a', { href: `#/project/${project.id}/6` }, '6단계에서 졸업 시험 보기')))
           : h('p', { class: 'small muted' }, '이 수준에서 모작·변주 점수가 3장 쌓이고 평균이 기준에 닿으면 응시할 수 있어요.')),
     judged && h('p', { class: 'level-scores mono' }, `${kindOf(now)} 재현도 ${judged.repro} · 기본기 ${judged.basic} · 종합 ${judged.overall}${traceNote(now.meta.method) ? ` (${traceNote(now.meta.method)})` : ''}`),
     now && radars(now, prev),

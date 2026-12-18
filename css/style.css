@@ -461,6 +461,9 @@ details.adv summary { cursor: pointer; min-height: var(--touch); display: flex; 
 .report h1 { margin: 0 0 var(--sp-2); font-size: var(--fs-h1-project); }
 .report h1 small, .report h2 small { margin-left: var(--sp-3); font-size: var(--fs-small); font-weight: 500; color: var(--c-ink-4); }
 .report h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-h2); }
+.rp-work h3 { margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-h3); }
+.rp-work h3:first-of-type { margin-top: 0; }
+.rp-work h3 small { font-size: var(--fs-small); font-weight: 500; color: var(--c-ink-4); }
 .rp-head, .rp-step { background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-xl); padding: var(--sp-5); }
 .rp-head p { margin: var(--sp-1) 0; color: var(--c-ink-2); }
 .rp-legend { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-3) 0; padding: 0; list-style: none; font-size: var(--fs-small); color: var(--c-ink-3); }

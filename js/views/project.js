@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP, SESSION_TURNS } from '../llm.js';
 import { md } from '../markdown.js';
-import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, lastFixOf, perDrawing, scoreOf, TRACE_PENALTY, traceNote, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseRetry, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
+import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examPart, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, lastFixOf, perDrawing, scoreOf, TRACE_PENALTY, traceNote, KIND_LABEL, MIN_ORIGINALS, parseAxes, parseBriefs, parseCheck, parseRetry, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, STEPS, stepFocus, stepOf } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { levelCard, measured, radars } from './level.js';
 import { firstOpenStep, nextFix, roundLabel } from './projects.js';
@@ -122,11 +122,11 @@ export async function projectView([id, stepStr], ctx) {
       let chatStart = 0; // when this project's current chat began (records before it are not history)
       let turns = 0; // successful turns in the chat nextChat belongs to
       if (draw) {
-        reply = await callLLM(conn, { system: buildImageBriefPrompt(project, n), text });
+        reply = await callLLM(conn, { system: buildImageBriefPrompt(project, n, { neutral: n === 5 || meta.part === 'vary' }), text });
         painting = true;
         tick();
         let blob = await generateImage(conn, { prompt: reply.slice(0, 1500) });
-        if (meta.diag || meta.exam) { // 채점할 근거(선·비율·명암·색·질감·구도)가 그림에 없으면 점수를 못 매긴다: 비전 모델로 확인하고, 모자라면 딱 한 번 다시 그린다
+        if ((meta.diag || meta.exam) && meta.part !== 'vary') { // 변주 소재는 그림체가 없어 검수하지 않는다. 채점할 근거(선·비율·명암·색·질감·구도)가 그림에 없으면 점수를 못 매긴다: 비전 모델로 확인하고, 모자라면 딱 한 번 다시 그린다
           phase = 'check';
           tick();
           const missing = await callLLM(conn, { system: CHECK_SYSTEM, text: checkPrompt(), images: [blob] }, { timeoutMs: 60_000 }).then(parseCheck, () => null); // 검수가 실패해도 그림은 그대로 쓴다
@@ -261,15 +261,18 @@ export async function projectView([id, stepStr], ctx) {
     ctx.refresh();
   };
 
-  /** 6단계: 졸업 시험. 코스 점수가 기준에 닿으면 다음 수준 난이도의 시험 그림을 만들고, 한 번 따라 그려 두 축으로 채점한다. */
+  /** 6단계: 졸업 시험. 코스 점수가 기준에 닿으면 1부: 다음 수준 난이도의 시험 그림을 한 번 따라 그려 두 축으로 채점한다.
+   * VARY_EXAM 수준은 1부에 붙은 뒤 2부: 그림체 없는 소재를 직접 그림체로 옮겨 그려 같은 두 축으로 채점한다. 둘 다 붙어야 올라간다. */
   function examBox() {
     const st = examState(project, recs);
     if (!st) return section('졸업 시험', h('p', { class: 'hint' }, '먼저 2단계에서 수준을 진단하거나, 오른쪽 "내 실력"에서 수준을 골라 주세요.'));
     if (st.top) return section('졸업 시험', h('p', { class: 'muted' }, '완성은 가장 높은 수준이라 졸업 시험이 없어요.'));
     const from = project.level.current;
+    const two = 'vary' in st.parts;
     const head = [
-      h('p', { class: 'muted' }, `${from} → ${st.to} 졸업 시험이에요. 합격선은 종합 ${st.line}점(${st.to} 수준의 시작 점수)이고, 재현도·기본기 둘 다 ${st.line - 2}점 이상이어야 해요. 트레이싱으로 그리면 재현도에서 ${TRACE_PENALTY}점을 빼요. 코스 점수(이 수준에서 받은 모작·변주 점수 최근 3장 평균, 같은 그림은 한 장)가 ${st.need}점 이상인 동안에는 몇 번이든 다시 볼 수 있어요.`),
-      h('p', { class: 'small' }, `코스 점수: ${st.course.n ? `최근 ${st.course.n}장 평균 ${st.course.avg.toFixed(1)}점` : '아직 없어요'} (필요 ${st.need}점, 3장 이상)`)];
+      h('p', { class: 'muted' }, `${from} → ${st.to} 졸업 시험이에요. ${two ? '1부는 시험 그림 따라 그리기, 2부는 그림체 없는 소재를 내 힘으로 이 그림체에 옮겨 그리는 변주예요. 둘 다 합격해야 올라가요. ' : ''}합격선은 종합 ${st.line}점(${st.to} 수준의 시작 점수)이고, 재현도·기본기 둘 다 ${st.line - 2}점 이상이어야 해요. 트레이싱으로 그리면 재현도에서 ${TRACE_PENALTY}점을 빼요. 코스 점수(이 수준에서 받은 모작·변주 점수 최근 3장 평균, 같은 그림은 한 장)가 ${st.need}점 이상인 동안에는 몇 번이든 다시 볼 수 있어요.`),
+      h('p', { class: 'small' }, `코스 점수: ${st.course.n ? `최근 ${st.course.n}장 평균 ${st.course.avg.toFixed(1)}점` : '아직 없어요'} (필요 ${st.need}점, 3장 이상)`),
+      two && h('p', { class: 'small', id: 'exam-parts' }, `1부 따라 그리기: ${st.parts.copy ? '합격' : '아직'} · 2부 변주: ${st.parts.vary ? '합격' : '아직'}`)];
     if (st.pending) return section('졸업 시험', ...head,
       h('div', { class: 'exam-pass' },
         h('p', {}, h('strong', {}, '합격했어요!'), ` ${st.to} 수준으로 올라갈까요? 지금 올라가지 않아도 합격한 시험은 졸업 작품으로 남아요.`),
@@ -277,27 +280,33 @@ export async function projectView([id, stepStr], ctx) {
     if (!st.eligible) return section('졸업 시험', ...head, h('p', { class: 'hint' }, st.course.n < 3
       ? `모작·변주 점수가 ${3 - st.course.n}장 더 필요해요. (3단계 모작 피드백, 5단계 일치도 채점)`
       : `평균이 ${st.need}점에 닿으면 응시할 수 있어요. 3·5단계에서 점수를 더 올려 봐요.`));
+    const vary = two && !!st.parts.copy; // 1부에 붙었으면 2부
     const used = new Set(recs.filter((r) => r.kind === 'exam' && r.meta?.axes).map((r) => r.meta.originalId)); // 채점이 끝난 시험은 그 그림을 다시 못 쓴다 (다시 보려면 새 그림)
-    const imgRec = recs.find((r) => r.kind === 'practiceImage' && r.meta?.exam && r.meta.target === st.to && !used.has(r.imageIds?.[0]));
+    const imgRec = recs.find((r) => r.kind === 'practiceImage' && r.meta?.exam && (r.meta.part === 'vary') === vary && r.meta.target === st.to && !used.has(r.imageIds?.[0]));
     const original = imgRec && imgById.get(imgRec.imageIds?.[0]);
-    const picker = filePicker({ multiple: false, label: '시험 그림을 따라 그린 내 그림을 고르거나 끌어다 놓으세요' });
+    const word = vary ? '소재 그림' : '시험 그림';
+    const picker = filePicker({ multiple: false, label: vary ? '소재를 이 그림체로 옮겨 그린 내 그림을 고르거나 끌어다 놓으세요' : '시험 그림을 따라 그린 내 그림을 고르거나 끌어다 놓으세요' });
     const memo = memoBox('exam-memo');
     const method = methodPick('exam-method');
     method.value = METHOD_DEFAULT;
-    return section('졸업 시험', ...head,
+    const styleRefs = refs.slice(0, 2); // 2부 채점 기준이 되는 실제 레퍼런스 (원본이 그림체로 그려져 있지 않으니)
+    return section(vary ? '졸업 시험 2부: 변주' : two ? '졸업 시험 1부: 따라 그리기' : '졸업 시험', ...head,
+      vary && h('p', { class: 'hint' }, '소재 그림에는 그림체가 없어요. 레퍼런스를 보지 않고, 스타일 시트에서 익힌 규칙으로 이 소재를 직접 이 그림체로 그려 봐요. 소재와 똑같이 그릴 필요는 없어요.'),
       h('div', { class: 'pair' },
-        h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '① 시험 그림 만들기')),
-          original && h('div', { class: 'thumbs' }, thumb(original, '시험 그림')),
+        h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, `① ${word} 만들기`)),
+          original && h('div', { class: 'thumbs' }, thumb(original, word)),
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ai-btn', id: 'exam-make', onclick: () =>
-            runAI({ kind: 'practiceImage', draw: true, text: PROMPTS.practiceImageExam({ to: st.to }), meta: { exam: true, target: st.to }, statusEl: examStatus }) }, original ? '다시 만들기' : '시험 그림 만들기')),
-          h('p', { class: 'small muted' }, `시험을 볼 때마다 이미지 1장을 새로 만들어서 이미지 모델 요금이 들어요. 누를 때만 만들어요. 채점에 필요한 요소가 모자라 보이면 한 번 더 그릴 수 있어요.`)),
-        h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, '② 내 모작 올리기')), picker.el)),
+            runAI({ kind: 'practiceImage', draw: true, text: vary ? PROMPTS.practiceImageExamVary({ to: st.to }) : PROMPTS.practiceImageExam({ to: st.to }), meta: { exam: true, target: st.to, ...(vary && { part: 'vary' }) }, statusEl: examStatus }) }, original ? '다시 만들기' : `${word} 만들기`)),
+          h('p', { class: 'small muted' }, `시험을 볼 때마다 이미지 1장을 새로 만들어서 이미지 모델 요금이 들어요. 누를 때만 만들어요.${vary ? '' : ' 채점에 필요한 요소가 모자라 보이면 한 번 더 그릴 수 있어요.'}`)),
+        h('div', {}, h('div', { class: 'pair-head' }, h('span', {}, vary ? '② 내 그림 올리기' : '② 내 모작 올리기')), picker.el)),
       field('③ 어떻게 그렸나요?', method),
       field('④ 메모 (선택)', memo),
-      h('div', { class: 'row' }, aiBtn('졸업 시험 제출', () => {
-        if (!original) return toast('먼저 시험 그림을 만들어 주세요.', 'warn');
-        if (!picker.files.length) return toast('따라 그린 그림을 올려 주세요.', 'warn');
-        runAI({ kind: 'exam', text: PROMPTS.exam({ sheet: project.styleSheet, memo: memo.value, from, to: st.to, method: method.value }), existing: [original], files: picker.files, fileKind: 'exam', meta: { originalId: original.id, from, target: st.to, method: method.value }, statusEl: examStatus });
+      h('div', { class: 'row' }, aiBtn(vary ? '변주 시험 제출' : '졸업 시험 제출', () => {
+        if (!original) return toast(`먼저 ${word}을 만들어 주세요.`, 'warn');
+        if (!picker.files.length) return toast(vary ? '옮겨 그린 그림을 올려 주세요.' : '따라 그린 그림을 올려 주세요.', 'warn');
+        const args = { sheet: project.styleSheet, memo: memo.value, from, to: st.to, method: method.value };
+        runAI({ kind: 'exam', text: vary ? PROMPTS.examVary({ ...args, refs: styleRefs.length }) : PROMPTS.exam(args), existing: vary ? [original, ...styleRefs] : [original], files: picker.files, fileKind: 'exam',
+          meta: { originalId: original.id, from, target: st.to, method: method.value, ...(vary && { part: 'vary' }) }, statusEl: examStatus });
       })),
       examStatus);
   }
@@ -642,7 +651,8 @@ export async function projectView([id, stepStr], ctx) {
     return h('article', { class: 'record', 'data-kind': r.kind },
       h('header', { class: 'record-head' },
         h('span', { class: 'badge accent' }, KIND_LABEL[r.kind] || r.kind, FEEDBACK_KINDS.includes(r.kind) && ` #${numOf(r)}`),
-        r.kind === 'practiceImage' && h('span', { class: 'badge' }, r.meta?.diag ? '진단 그림' : r.meta?.exam ? '시험 그림' : 'AI 생성'),
+        r.kind === 'practiceImage' && h('span', { class: 'badge' }, r.meta?.diag ? '진단 그림' : r.meta?.part === 'vary' ? '시험 소재' : r.meta?.exam ? '시험 그림' : 'AI 생성'),
+        r.kind === 'exam' && examPart(r) === 'vary' && h('span', { class: 'badge soft' }, '변주'),
         verdict && h('span', { class: `badge ${verdict.pass ? 'ok' : 'warn'}` }, verdict.pass ? '합격' : '불합격'),
         (r.kind === 'exam' || r.kind === 'diagnosis') && r.meta?.method === 'trace' && h('span', { class: 'badge soft', title: METHODS.trace }, '트레이싱'),
         r.meta?.subject && h('span', { class: 'badge soft' }, r.meta.subject),

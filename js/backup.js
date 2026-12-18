@@ -111,6 +111,7 @@ export function parseBackup(text) {
     if (Number.isFinite(r?.meta?.score)) meta.score = Math.min(10, Math.max(0, r.meta.score));
     if (r?.meta?.diag === true) meta.diag = true;
     if (r?.meta?.exam === true) meta.exam = true;
+    if (r?.meta?.part === 'vary') meta.part = 'vary'; // 졸업 시험 2부(변주)와 그 소재 그림. 없으면 따라 그리기
     if (typeof r?.meta?.method === 'string' && Object.hasOwn(METHODS, r.meta.method)) meta.method = r.meta.method; // 진단·시험을 어떻게 그렸는지 (트레이싱 태그)
     for (const k of ['from', 'target']) if (LEVEL_NAMES.includes(r?.meta?.[k])) meta[k] = r.meta[k]; // 졸업 시험의 현재·목표 수준
     if (r?.meta?.axes && typeof r.meta.axes === 'object') { // 진단의 열 항목 점수: 아는 키만, 0~10 숫자만
