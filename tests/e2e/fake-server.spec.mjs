@@ -18,7 +18,7 @@ for (const [provider, baseUrl] of [['openai', `${FAKE}/v1`], ['gemini', `${FAKE}
     await addConnection(page, { provider, baseUrl, apiKey: 'fake-key-12345' });
     const id = await createProject(page, '왕복');
     await uploadRefs(page, id, 1);
-    await page.goto(`/#/project/${id}/4`);
+    await page.goto(`/#/project/${id}/3`);
     await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
     const card = page.locator('.record[data-kind=practiceImage]');
     await expect(card).toHaveCount(1);

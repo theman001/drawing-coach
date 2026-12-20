@@ -338,8 +338,8 @@ test('수준 지침: 3~6단계 시스템 프롬프트에만 들어가고(진단�
 
 test('수준별 지적 개수와 피드백 3덩어리: 기초 1, 숙련 2, 응용·완성 2~3, 수준을 모르면 2', () => {
   assert.deepEqual(['기초', '숙련', '응용', '완성', undefined, '??'].map(issuesOf), ['1개', '2개', '2~3개', '2~3개', '2개', '2개']);
-  for (const l of LEVELS) for (const k of ['copy', 'drill', 'vary', 'own']) assert.ok(stepFocus(l.name, k), `${l.name} ${k}`);
-  assert.equal(stepFocus(undefined, 'copy'), '');
+  for (const l of LEVELS) for (const k of ['lesson', 'drill', 'vary', 'own']) assert.ok(stepFocus(l.name, k), `${l.name} ${k}`);
+  assert.equal(stepFocus(undefined, 'lesson'), '');
   const copy = PROMPTS.copyFeedback({ memo: '', level: '기초' });
   assert.ok(copy.includes('다른 점 1개') && copy.includes('잘한 점') && copy.includes('원인') && copy.includes('몇 분'));
   assert.ok(PROMPTS.copyFeedback({ memo: '' }).includes('다른 점 2개'));

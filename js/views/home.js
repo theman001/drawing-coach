@@ -1,6 +1,6 @@
 import { getAll } from '../db.js';
 import { icon } from '../icons.js';
-import { COACH_RULES, STEPS } from '../steps.js';
+import { COACH_RULES, VISIBLE_STEPS as STEPS } from '../steps.js';
 import { h } from '../ui.js';
 import { doneCount, firstOpenStep } from './projects.js';
 
@@ -12,15 +12,15 @@ export async function homeView() {
   const startHref = connected ? '#/projects' : '#/settings';
   const num = (n) => String(n).padStart(2, '0');
 
-  const row = (s) => h('li', {}, h('span', { class: 'n' }, num(s.n)), h('b', {}, s.title), h('span', {}, s.short));
+  const row = (s) => h('li', {}, h('span', { class: 'n' }, num(s.no)), h('b', {}, s.title), h('span', {}, s.short));
   const loop = h('section', { class: 'card loop-card', 'aria-labelledby': 'loop-h' },
-    h('header', {}, h('h2', { id: 'loop-h' }, '그림체를 익히는 6단계')),
+    h('header', {}, h('h2', { id: 'loop-h' }, '그림체를 익히는 5단계')),
     h('ol', { class: 'loop-list' },
       row(STEPS[0]), row(STEPS[1]),
       h('li', { class: 'loop-group' },
-        h('ol', { class: 'loop-list' }, row(STEPS[2]), row(STEPS[3])),
+        h('ol', { class: 'loop-list' }, row(STEPS[2])),
         h('span', { class: 'tag' }, icon('refresh', { size: 14 }), '필요한 만큼 반복하는 구간')),
-      row(STEPS[4]), row(STEPS[5])));
+      row(STEPS[3]), row(STEPS[4])));
 
   return h('div', { class: 'stack home' },
     h('section', { class: 'hero' },
@@ -32,7 +32,7 @@ export async function homeView() {
           h('div', { class: 'row' },
             h('a', { class: 'btn primary big', id: 'start-cta', href: startHref }, connected ? '작업대로 가기' : 'AI 코치 연결하고 시작하기', icon('arrow-right', { size: 18 })),
             !connected && h('a', { class: 'btn big', href: '#/projects' }, '내 작업대 열기')),
-          latest && h('p', { class: 'fine' }, '이어서 하기 · ', h('a', { href: `#/project/${latest.id}/${open.n}` }, `${latest.name} (${open.n}단계 ${open.title}, ${doneCount(latest)} / 6 완료)`)),
+          latest && h('p', { class: 'fine' }, '이어서 하기 · ', h('a', { href: `#/project/${latest.id}/${open.n}` }, `${latest.name} (${open.no}단계 ${open.title}, ${doneCount(latest)} / ${STEPS.length} 완료)`)),
           h('p', { class: 'fine' }, '서버 없음 · 그림, 기록, API 키는 이 브라우저에만 저장돼요')),
         loop)),
 
@@ -43,11 +43,11 @@ export async function homeView() {
 
     h('section', { 'aria-labelledby': 'steps-h' },
       h('div', { class: 'section-head' },
-        h('h2', { id: 'steps-h', class: 'section-title' }, '6단계와 완료 기준'),
-        h('span', { class: 'muted small' }, '1·2단계는 자동으로 체크되고, 3~6단계는 내가 완료를 표시해요.')),
+        h('h2', { id: 'steps-h', class: 'section-title' }, '5단계와 완료 기준'),
+        h('span', { class: 'muted small' }, '1·2단계는 자동으로 체크되고, 3~5단계는 내가 완료를 표시해요.')),
       h('ol', { class: 'step-cards' }, STEPS.map((s) => h('li', {},
         h('article', { class: 'card' },
-          h('span', { class: 'mono-label' }, `STEP ${num(s.n)}`),
+          h('span', { class: 'mono-label' }, `STEP ${num(s.no)}`),
           h('h3', {}, s.title),
           h('p', {}, s.goal),
           h('p', { class: 'crit' }, s.criteria))))) ),

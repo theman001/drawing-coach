@@ -1,12 +1,13 @@
 import { deleteProject, getAll, put } from '../db.js';
 import { icon } from '../icons.js';
 import { imageUrl } from '../images.js';
-import { FEEDBACK_KINDS, STEPS } from '../steps.js';
+import { FEEDBACK_KINDS, VISIBLE_STEPS } from '../steps.js';
 import { fmtShort, h, toast, uid } from '../ui.js';
 
-export const doneCount = (p) => STEPS.filter((s) => p.done?.[s.n]).length;
-export const firstOpenStep = (p) => STEPS.find((s) => !p.done?.[s.n]) || null;
-/** 수준별 회차: 승급할 때마다 3~6단계를 새로 돈다. 저장 필드 없이 승급 기록 수로 센다. 수준이 없으면 ''. */
+const TOTAL = VISIBLE_STEPS.length; // 화면에 보이는 단계 수 (5)
+export const doneCount = (p) => VISIBLE_STEPS.filter((s) => p.done?.[s.n]).length;
+export const firstOpenStep = (p) => VISIBLE_STEPS.find((s) => !p.done?.[s.n]) || null;
+/** 수준별 회차: 승급할 때마다 3~5단계를 새로 돈다. 저장 필드 없이 승급 기록 수로 센다. 수준이 없으면 ''. */
 export const roundLabel = (p) => (p.level ? `회차 ${(p.level.history?.length ?? 0) + 1} · ${p.level.current}` : '');
 
 /** 코치 답장에서 "다음에 고칠 것: …" 한 줄을 뽑는다. 새 저장 필드 없이 화면에서 읽는다. */
@@ -86,10 +87,10 @@ export async function projectsView(_, ctx) {
       cover(p, href),
       h('div', { class: 'project-body' },
         h('h3', {}, h('a', { href }, p.name)),
-        h('div', { class: 'segs' + (n === 6 ? ' ok' : ''), role: 'img', 'aria-label': `${n} / 6 단계 완료` },
-          STEPS.map((s) => h('span', { class: p.done?.[s.n] ? 'on' : s.n === open?.n ? 'cur' : '' }))),
-        h('p', { class: 'progress-text' + (n === 6 ? ' done' : '') }, `${n} / 6 완료`),
-        h('p', { class: 'now' }, open ? `${open.n}단계 ${open.title}` : '모든 단계 완료'),
+        h('div', { class: 'segs' + (n === TOTAL ? ' ok' : ''), role: 'img', 'aria-label': `${n} / ${TOTAL} 단계 완료` },
+          VISIBLE_STEPS.map((s) => h('span', { class: p.done?.[s.n] ? 'on' : s.n === open?.n ? 'cur' : '' }))),
+        h('p', { class: 'progress-text' + (n === TOTAL ? ' done' : '') }, `${n} / ${TOTAL} 완료`),
+        h('p', { class: 'now' }, open ? `${open.no}단계 ${open.title}` : '모든 단계 완료'),
         h('p', { class: 'small muted' }, `${fmtShort(p.updatedAt)} 수정${p.level ? ` · ${roundLabel(p)}` : ''}`),
         menu));
   };
@@ -105,9 +106,9 @@ export async function projectsView(_, ctx) {
       h('div', { class: 'continue-body' },
         h('span', { class: 'mono-label' }, 'CONTINUE'),
         h('h2', {}, cur.name),
-        h('p', {}, `${cur.level ? `${roundLabel(cur)} · ` : ''}${open.n}단계 ${open.title} · ${doneCount(cur)} / 6 완료`),
+        h('p', {}, `${cur.level ? `${roundLabel(cur)} · ` : ''}${open.no}단계 ${open.title} · ${doneCount(cur)} / ${TOTAL} 완료`),
         fix && h('div', { class: 'fix-band' }, h('strong', {}, '다음에 고칠 것'), h('span', { class: 'hl' }, fix)),
-        h('div', { class: 'row' }, h('a', { class: 'btn dark', href }, `${open.n}단계 이어서 하기`, icon('arrow-right', { size: 18 })))));
+        h('div', { class: 'row' }, h('a', { class: 'btn dark', href }, `${open.no}단계 이어서 하기`, icon('arrow-right', { size: 18 })))));
   };
 
   return h('div', { class: 'stack' },

@@ -1,4 +1,4 @@
-import { addConnection, createProject, makeImages, mockLLM, promptOf, uploadRefs, expect, test } from './helpers.mjs';
+import { addConnection, createProject, makeImages, mockLLM, promptOf, uploadRefs, expect, test, useRefPractice } from './helpers.mjs';
 
 const EVIL = [
   '# 해부 결과',
@@ -76,7 +76,7 @@ test('색 상자(적용 규칙·일관성 체크)와 "다음에 고칠 것" 띠�
   page.on('pageerror', (e) => errors.push(e.message));
   const boxes = '## 핵심 규칙 <img src=x onerror="window.__xss=11">\n- <script>window.__xss=12</script>\n\n## 흔한 실수 <svg onload="window.__xss=13">\n- [링크](javascript:window.__xss=14)';
   const fix = '선 정리가 깔끔해요.\n\n다음에 고칠 것: <img src=z onerror="window.__xss=15"> 외곽선';
-  await mockLLM(page, (body) => (/모작이야/.test(promptOf(body)) ? fix : boxes));
+  await mockLLM(page, (body) => (/레슨 피드백을 부탁해/.test(promptOf(body)) ? fix : boxes));
   await addConnection(page);
   const id = await createProject(page, '색 상자 XSS');
   await uploadRefs(page, id, 1);
@@ -92,7 +92,8 @@ test('색 상자(적용 규칙·일관성 체크)와 "다음에 고칠 것" 띠�
 
   await page.goto(`/#/project/${id}/3`);
   await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
-  await page.getByRole('button', { name: /모작 피드백 받기/ }).click();
+  await useRefPractice(page);
+  await page.getByRole('button', { name: /레슨 피드백 받기/ }).click();
   await expect(page.locator('.fix-band .hl')).toHaveText('<img src=z onerror="window.__xss=15"> 외곽선');
   await expect(page.locator('.record').locator('script, a, svg, iframe')).toHaveCount(0);
   await expect(page.locator('.fix-band img, .record .md img')).toHaveCount(0);

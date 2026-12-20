@@ -1,6 +1,6 @@
 // Streaming replies (live card) + deleting / re-asking AI records.
 import { cannedReply, sseEvents } from '../fake-llm.mjs';
-import { addConnection, countRows, createProject, expect, KEY, makeImages, mockLLM, promptOf, systemOf, test, uploadRefs } from './helpers.mjs';
+import { addConnection, countRows, createProject, expect, KEY, makeImages, mockLLM, promptOf, systemOf, test, uploadRefs, useRefPractice } from './helpers.mjs';
 
 const FAKE = `http://127.0.0.1:${Number(process.env.FAKE_LLM_PORT) || 4174}`;
 const DISSECT = cannedReply('분해해 줘');
@@ -111,8 +111,9 @@ test('스트리밍 중 부분 응답 속 HTML·스크립트도 실행되지 않�
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   });
   await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
-  await page.fill('#copy-memo', `ECHO>>${EVIL}<<ECHO`); // the fake server answers with whatever sits between the markers
-  await page.getByRole('button', { name: /모작 피드백 받기/ }).click();
+  await page.fill('#lesson-memo', `ECHO>>${EVIL}<<ECHO`); // the fake server answers with whatever sits between the markers
+  await useRefPractice(page);
+  await page.getByRole('button', { name: /레슨 피드백 받기/ }).click();
   await expect(page.locator('.record')).toHaveCount(1);
   await expect(page.locator('.record .md')).toContainText('<script>window.__xss=2</script>');
   await page.waitForTimeout(200);
@@ -133,14 +134,15 @@ test('스트리밍 도중 오류 이벤트: 임시 카드 제거, 업로드 롤�
   await uploadRefs(page, id, 1);
   await page.goto(`/#/project/${id}/3`);
   await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
-  await page.getByRole('button', { name: /모작 피드백 받기/ }).click();
+  await useRefPractice(page);
+  await page.getByRole('button', { name: /레슨 피드백 받기/ }).click();
   const status = page.locator('.status.error');
   await expect(status).toContainText('AI 서버가 잠깐 아픈가 봐요');
   await expect(status).toContainText('방금 올린 이미지는 저장하지 않았어요');
   await expect(status).not.toContainText(KEY);
   await expect(page.locator('.live-card')).toHaveCount(0);
   await expect(page.locator('.record')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /모작 피드백 받기/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /레슨 피드백 받기/ })).toBeEnabled();
   expect(calls[0].body.stream).toBe(true);
   expect(await countRows(page, 'records')).toBe(0);
   expect(await imageKinds(page)).toEqual(['ref']);
@@ -153,10 +155,11 @@ test('다시 받기는 같은 프롬프트·같은 이미지 + 최신 스타일 
   await uploadRefs(page, id, 2);
   await page.goto(`/#/project/${id}/3`);
   await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
-  await page.fill('#copy-memo', '눈이 어려웠어요');
-  await page.getByRole('button', { name: /모작 피드백 받기/ }).click();
+  await page.fill('#lesson-memo', '눈이 어려웠어요');
+  await useRefPractice(page);
+  await page.getByRole('button', { name: /레슨 피드백 받기/ }).click();
   await expect(page.locator('.record')).toHaveCount(1);
-  expect(await imageKinds(page)).toEqual(['copy', 'ref', 'ref']);
+  expect(await imageKinds(page)).toEqual(['lesson', 'ref', 'ref']);
 
   // a newer style sheet → the retry's system prompt uses it
   await page.goto(`/#/project/${id}/2`);
@@ -174,7 +177,7 @@ test('다시 받기는 같은 프롬프트·같은 이미지 + 최신 스타일 
   expect(imageUrls(calls[1].body)).toEqual(imageUrls(calls[0].body));
   expect(systemOf(calls[0].body)).not.toContain('새-규칙-NEW');
   expect(systemOf(calls[1].body)).toContain('새-규칙-NEW');
-  expect(await imageKinds(page)).toEqual(['copy', 'ref', 'ref']); // nothing new stored
+  expect(await imageKinds(page)).toEqual(['lesson', 'ref', 'ref']); // nothing new stored
 
   // newest first: its copy is still used by the older record → kept
   let msg = '';
@@ -182,7 +185,7 @@ test('다시 받기는 같은 프롬프트·같은 이미지 + 최신 스타일 
   await page.locator('.record').first().getByRole('button', { name: /삭제/ }).click();
   await expect(page.locator('.record')).toHaveCount(1);
   expect(msg).toContain('레퍼런스는 남아요');
-  expect(await imageKinds(page)).toEqual(['copy', 'ref', 'ref']);
+  expect(await imageKinds(page)).toEqual(['lesson', 'ref', 'ref']);
 
   // cancel keeps everything
   page.once('dialog', (d) => d.dismiss());

@@ -1,5 +1,5 @@
 // 레퍼런스 보충(모작 원본 5장 미만이면 AI가 채움)과 6단계 성장 기록(화면 + HTML 다운로드)
-import { addConnection, countRows, createProject, makeImages, mockLLM, uploadRefs, expect, test } from './helpers.mjs';
+import { addConnection, countRows, createProject, makeImages, mockLLM, uploadRefs, expect, test, useRefPractice } from './helpers.mjs';
 
 const SHEET = '| 항목 | 규칙 |\n|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 |';
 
@@ -14,58 +14,15 @@ async function ready(page, refs = 2) {
   return id;
 }
 
-test('레퍼런스 보충: 꺼 두면 그냥 넘어가고, 켜면 3단계로 넘어갈 때 모자란 3장을 AI가 채운다', async ({ page }) => {
-  const calls = await mockLLM(page);
-  const id = await ready(page, 2);
-  await expect(page.locator('#fill-refs')).not.toBeChecked();
-  const before = calls.length;
-  await page.getByRole('link', { name: /3단계 모작으로/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/${id}/3$`));
-  expect(calls.length).toBe(before); // 꺼져 있으면 AI를 부르지 않는다
-  await expect(page.locator('.choice')).toHaveCount(2);
-
-  await page.goto(`/#/project/${id}/2`);
-  await page.check('#fill-refs');
-  await expect(page.locator('.toast', { hasText: '켰어요' })).toBeVisible();
-  await page.getByRole('link', { name: /3단계 모작으로/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/${id}/3$`));
-  await expect(page.locator('.choice')).toHaveCount(5);
-  await expect(page.locator('.choice .ai-tag')).toHaveCount(3);
-  const added = calls.slice(before);
-  expect(added.filter((c) => /\/images\/generations/.test(c.url))).toHaveLength(3);
-  expect(added.filter((c) => /\/responses|\/chat\/completions/.test(c.url))).toHaveLength(1); // 지시문 한 번에 3개
-  expect(JSON.stringify(added[0].body)).toContain('3장');
-  expect(JSON.stringify(added.slice(1).map((c) => c.body.prompt))).toContain('character study number 2'); // 서로 다른 지시문
-  await expect(page.locator('.thumb-wrap .ai-tag')).toHaveCount(3);
-  expect(await countRows(page, 'images')).toBe(5);
-
-  // 이미 5장이면 다시 부르지 않는다
-  const n = calls.length;
-  await page.goto(`/#/project/${id}/2`);
-  await page.getByRole('link', { name: /3단계 모작으로/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/${id}/3$`));
-  expect(calls.length).toBe(n);
-});
-
-test('레퍼런스 보충: 레퍼런스가 이미 5장이면 옵션이 보이지 않는다', async ({ page }) => {
-  await mockLLM(page);
-  await addConnection(page, { provider: 'openai' });
-  await page.goto('/#/settings');
-  const id = await createProject(page, '다섯 장', '');
-  await uploadRefs(page, id, 5);
-  await page.goto(`/#/project/${id}/2`);
-  await expect(page.locator('#fill-refs')).toHaveCount(0);
-});
-
 test('성장 기록: 영역(레퍼런스·AI 생성·내 그림)이 나뉘어 보이고 HTML 한 파일로 내려받는다', async ({ page }) => {
   const calls = await mockLLM(page);
   const id = await ready(page, 5);
   await page.goto(`/#/project/${id}/3`);
   await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
-  await page.getByRole('button', { name: /모작 피드백 받기/ }).click();
+  await useRefPractice(page);
+  await page.getByRole('button', { name: /레슨 피드백 받기/ }).click();
   await expect(page.locator('.record')).toHaveCount(1);
-  await page.goto(`/#/project/${id}/4`);
-  await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
+  await page.getByRole('button', { name: /연습 그림 만들기/ }).click(); // 같은 레슨 화면에서 AI 연습 그림도 한 장
   await expect(page.locator('.record[data-kind=practiceImage]')).toHaveCount(1);
   expect(calls.length).toBeGreaterThan(2);
 
@@ -79,7 +36,7 @@ test('성장 기록: 영역(레퍼런스·AI 생성·내 그림)이 나뉘어 �
   await expect(report.locator('.rp-fig.rp-ai')).toHaveCount(1);
   await expect(report.locator('.rp-score')).toContainText('6/10');
   await expect(report.locator('.rp-fix')).toContainText('외곽선만 1.5배 굵게');
-  await expect(report.locator('.rp-step h2')).toContainText(['1. 수집', '2. 해부', '3. 모작', '4. 드릴', '5. 변주', '6. 자기화']);
+  await expect(report.locator('.rp-step h2')).toContainText(['1. 수집', '2. 해부', '3. 연습', '4. 변주', '5. 자기화']);
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /다운로드/ }).click()]);
   expect(download.suggestedFilename()).toBe('보충-프로젝트-성장기록.html');
@@ -111,7 +68,8 @@ test('성장 기록 다운로드: 프로젝트명·목표·시트·AI 답장 속
   await expect(page.locator('.toast', { hasText: '스타일 시트를 저장했어요' })).toBeVisible();
   await page.goto(`/#/project/${id}/3`);
   await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
-  await page.getByRole('button', { name: /모작 피드백 받기/ }).click();
+  await useRefPractice(page);
+  await page.getByRole('button', { name: /레슨 피드백 받기/ }).click();
   await expect(page.locator('.record')).toHaveCount(1);
   await page.goto(`/#/project/${id}/report`);
   await expect(page.locator('.report h1')).toContainText('<script>'); // 글자로 보인다

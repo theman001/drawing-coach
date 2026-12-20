@@ -21,13 +21,12 @@ const storedKinds = (page) => page.evaluate(() => new Promise((ok) => {
   };
 }));
 
-test('4단계: 연습 그림 만들기 → 호출 2번(지시문 → 이미지) → AI 생성 카드, 다시 만들기, 삭제', async ({ page }) => {
+test('3단계 레슨: 연습 그림 만들기 → 호출 2번(지시문 → 이미지) → AI 생성 카드, 다시 만들기, 삭제', async ({ page }) => {
   const calls = await mockLLM(page);
   const id = await ready(page, { provider: 'openai', imageModel: 'gpt-image-2.5-flare' });
-  await page.goto(`/#/project/${id}/4`);
-  await expect(page.locator('.step-pill[aria-current=step] .step-title')).toHaveText('드릴');
+  await page.goto(`/#/project/${id}/3`);
+  await expect(page.locator('.step-pill[aria-current=step] .step-title')).toHaveText('연습');
   const before = calls.length;
-  await page.fill('#drill-focus', '손 비율');
   await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
   await expect(card(page)).toHaveCount(1);
 
@@ -38,12 +37,12 @@ test('4단계: 연습 그림 만들기 → 호출 2번(지시문 → 이미지) 
   expect(systemOf(brief.body)).toContain('이미지 지시문');
   expect(systemOf(brief.body)).toContain('외곽선은 안쪽 선보다 1.5배');
   expect(systemOf(brief.body)).not.toContain('그림을 생성하거나');
-  expect(promptOf(brief.body)).toContain('손 비율');
+  expect(promptOf(brief.body)).toContain('선 긋기'); // 레슨 제목
   expect(draw.url).toBe('https://api.openai.com/v1/images/generations');
   expect(draw.body.model).toBe('gpt-image-2.5-flare');
   expect(draw.body.prompt).toMatch(PNG_BRIEF);
 
-  await expect(card(page).locator('.badge', { hasText: 'AI 생성' })).toBeVisible();
+  await expect(card(page).locator('.badge', { hasText: '레슨 그림' })).toBeVisible();
   await expect(card(page).locator('img')).toHaveCount(1);
   await expect(card(page)).toContainText('AI가 만든 그림이에요');
   await expect(card(page).locator('details')).toContainText('pastel storybook-style'); // 지시문 (md 텍스트)
@@ -54,8 +53,8 @@ test('4단계: 연습 그림 만들기 → 호출 2번(지시문 → 이미지) 
   await expect(page.locator('.thumb-wrap')).toHaveCount(2);
   await page.goto(`/#/project/${id}/2`);
   await expect(page.locator('.choice')).toHaveCount(2);
-  await page.goto(`/#/project/${id}/4`);
-  await expect(page.locator('.step-pill').nth(3)).not.toHaveClass(/done/);
+  await page.goto(`/#/project/${id}/3`);
+  await expect(page.locator('.step-pill').nth(2)).not.toHaveClass(/done/);
 
   // 다시 만들기: 같은 입력으로 호출 2번, 새 기록
   await page.getByRole('button', { name: /다시 만들기/ }).click();
@@ -106,7 +105,7 @@ for (const [provider, imageModel, url, check] of [
   test(`플랫폼별 이미지 요청 형식: ${provider}`, async ({ page }) => {
     const calls = await mockLLM(page);
     const id = await ready(page, { provider, imageModel });
-    await page.goto(`/#/project/${id}/4`);
+    await page.goto(`/#/project/${id}/3`);
     const before = calls.length;
     await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
     await expect(card(page)).toHaveCount(1);
@@ -121,7 +120,7 @@ for (const [provider, imageModel, url, check] of [
 test('이미지 호출이 실패하면 기록도 이미지도 남지 않고, 오류 문구에 키가 없다', async ({ page }) => {
   await mockLLM(page, undefined, () => ({ status: 500, body: { error: { message: `boom ${KEY}` } } }));
   const id = await ready(page, { provider: 'openai' });
-  await page.goto(`/#/project/${id}/4`);
+  await page.goto(`/#/project/${id}/3`);
   const [imagesBefore, recordsBefore] = [await countRows(page, 'images'), await countRows(page, 'records')];
   await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
   await expect(page.locator('.status.error')).toContainText('AI 서버가 잠깐 아픈가 봐요');
@@ -136,7 +135,7 @@ test('이미지가 아닌 응답(SVG)은 버리고 저장하지 않는다', asyn
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64');
   await mockLLM(page, undefined, () => svg);
   const id = await ready(page, { provider: 'openai' });
-  await page.goto(`/#/project/${id}/4`);
+  await page.goto(`/#/project/${id}/3`);
   const imagesBefore = await countRows(page, 'images');
   await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
   await expect(page.locator('.status.error')).toContainText('올바른 이미지');
@@ -155,7 +154,7 @@ test('이미지 모델이 비어 있는 연결(옛 연결·백업)은 호출 없
       t.oncomplete = ok;
     };
   }));
-  await page.goto(`/#/project/${id}/4`);
+  await page.goto(`/#/project/${id}/3`);
   const before = calls.length;
   await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
   await expect(page.locator('.status.error')).toContainText('이미지 생성 모델');
@@ -175,7 +174,7 @@ test('남이 준 백업의 연습 그림 기록(지시문·메타에 HTML/스크
   page.once('dialog', (d) => d.accept());
   await page.setInputFiles('#backup-import', { name: 'evil.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
   await expect(page).toHaveURL(/#\/projects$/);
-  await page.goto('/#/project/p1/4');
+  await page.goto('/#/project/p1/3');
   const rec = card(page);
   await expect(rec).toHaveCount(1);
   await rec.locator('summary').click();

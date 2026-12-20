@@ -35,7 +35,7 @@ export function pastRounds(lv, records) {
   return h('div', { class: 'level-rounds' }, h('h3', {}, '지난 회차'),
     h('ul', { class: 'plain-list small' }, hist.map((x, i) => {
       const a = i ? hist[i - 1].at : 0;
-      return h('li', {}, `회차 ${i + 1} · ${x.from}: 모작 ${count('copyFeedback', a, x.at)}장 · 드릴 ${count('drillCheck', a, x.at)}회 · 변주 ${count('varyScore', a, x.at)}장 · 졸업 시험 합격`);
+      return h('li', {}, `회차 ${i + 1} · ${x.from}: 레슨 ${count('lesson', a, x.at) + count('copyFeedback', a, x.at)}회 · 변주 ${count('varyScore', a, x.at)}장 · 졸업 시험 합격`);
     })));
 }
 
@@ -71,9 +71,9 @@ export function levelCard({ project, records, exam, step, onPick, onPromote, ref
           h('p', {}, h('strong', {}, '합격했어요!'), ` ${exam.to} 수준으로 올라갈까요? 합격한 시험은 졸업 작품으로 남아요.`),
           step === 6 ? h('p', { class: 'small muted' }, '아래 "졸업 시험"에서 올라갈 수 있어요.') : h('button', { type: 'button', class: 'btn primary', onclick: () => onPromote(exam.pending) }, `${exam.to} 수준으로 올라가기`))
         : exam.eligible
-          ? (exam.parts.copy && 'vary' in exam.parts ? h('p', { class: 'small' }, '1부 따라 그리기에 합격했어요. ', step === 6 ? '아래에서 2부 변주 시험을 봐요.' : h('a', { href: `#/project/${project.id}/6` }, '6단계에서 2부 변주 시험 보기'))
-            : step === 6 ? h('p', { class: 'small' }, '아래 "졸업 시험"에서 응시해요.') : h('p', { class: 'small' }, h('a', { href: `#/project/${project.id}/6` }, '6단계에서 졸업 시험 보기')))
-          : h('p', { class: 'small muted' }, '이 수준에서 모작·변주 점수가 3장 쌓이고 평균이 기준에 닿으면 응시할 수 있어요.')),
+          ? (exam.parts.copy && 'vary' in exam.parts ? h('p', { class: 'small' }, '1부 따라 그리기에 합격했어요. ', step === 6 ? '아래에서 2부 변주 시험을 봐요.' : h('a', { href: `#/project/${project.id}/6` }, '5단계에서 2부 변주 시험 보기'))
+            : step === 6 ? h('p', { class: 'small' }, '아래 "졸업 시험"에서 응시해요.') : h('p', { class: 'small' }, h('a', { href: `#/project/${project.id}/6` }, '5단계에서 졸업 시험 보기')))
+          : h('p', { class: 'small muted' }, '이 수준에서 레슨·변주 점수가 3장 쌓이고 평균이 기준에 닿으면 응시할 수 있어요.')),
     judged && h('p', { class: 'level-scores mono' }, `${kindOf(now)} 재현도 ${judged.repro} · 기본기 ${judged.basic} · 종합 ${judged.overall}${traceNote(now.meta.method) ? ` (${traceNote(now.meta.method)})` : ''}`),
     now && radars(now, prev),
     all.length >= 3 && h('label', { class: 'check' },

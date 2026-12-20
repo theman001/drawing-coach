@@ -166,3 +166,6 @@ export const countRows = (page, store) =>
       req.onsuccess = () => { resolve(req.result); open.result.close(); };
     };
   }), store);
+
+/** 3단계 레슨: 이미지 모델이 있는 연결에서 AI 연습 그림 없이 레퍼런스로 연습하겠다고 펼친다 (옛 모작 흐름). */
+export const useRefPractice = (page) => page.locator('summary', { hasText: '레퍼런스 그림으로 연습' }).click();
