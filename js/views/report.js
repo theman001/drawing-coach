@@ -2,12 +2,12 @@ import { byProject, get } from '../db.js';
 import { icon } from '../icons.js';
 import { imageUrl, toJpeg } from '../images.js';
 import { escapeHtml, md } from '../markdown.js';
-import { AXES, graduationWorks, KIND_LABEL, LEVEL_NAMES, STEPS, traceNote } from '../steps.js';
+import { AXES, graduationWorks, KIND_LABEL, LEVEL_NAMES, VISIBLE_STEPS, traceNote } from '../steps.js';
 import { fmtDate, h, section, toast } from '../ui.js';
 import { measured, radars, trendOf } from './level.js';
 import { nextFix } from './projects.js';
 
-// 성장 기록: 1단계 레퍼런스부터 6단계까지의 그림과 코치 피드백을 한 문서에 모은다. 화면과 다운로드(HTML 한 파일)가 같은 DOM을 쓴다.
+// 성장 기록: 1단계 레퍼런스부터 5단계까지의 그림과 코치 피드백을 한 문서에 모은다. 화면과 다운로드(HTML 한 파일)가 같은 DOM을 쓴다.
 // 그림은 출처별로 영역이 갈린다: 레퍼런스(남이 그린 것) / AI 생성(연습 재료·채운 원본) / 내 그림. 영역마다 라벨과 테두리 색이 다르다.
 
 const AREA = { ref: ['rp-ref', '레퍼런스'], ai: ['rp-ai', 'AI 생성'], mine: ['rp-mine', '내 그림'] };
@@ -49,10 +49,10 @@ export function buildReport(project, images, records) {
     fix && h('p', { class: 'rp-fix' }, h('b', {}, '다음에 고칠 것 '), fix));
   const empty = (msg = '이 단계의 기록이 아직 없어요.') => h('p', { class: 'rp-empty' }, msg);
   const listOr = (list) => (list.length ? list : empty());
-  const block = (n, ...kids) => h('section', { class: 'rp-step' }, h('h2', {}, `${n}. ${STEPS[n - 1].title}`, h('small', {}, STEPS[n - 1].short)), ...kids);
+  const block = (n, ...kids) => h('section', { class: 'rp-step' }, h('h2', {}, `${n}. ${VISIBLE_STEPS[n - 1].title}`, h('small', {}, VISIBLE_STEPS[n - 1].short)), ...kids);
 
   const refs = images.filter((i) => i.kind === 'ref').sort(oldest);
-  const copies = of('copyFeedback').filter((r) => imgsOf(r).length >= 2);
+  const copies = of('lesson', 'copyFeedback').filter((r) => imgsOf(r).length >= 2);
   const fills = images.filter((i) => i.kind === 'gen' && i.fill).sort(oldest);
   const mineCount = images.filter((i) => areaOf(i) === 'mine').length;
   const aiCount = images.filter((i) => areaOf(i) === 'ai').length;
@@ -60,7 +60,7 @@ export function buildReport(project, images, records) {
   const last = copies.at(-1);
   const trend = (label, list) => list.length > 0 && h('div', { class: 'rp-trend' }, h('b', {}, label),
     list.map((r, i) => h('div', { class: 'rp-row' }, h('span', {}, `#${i + 1}`), h('progress', { max: 10, value: r.meta.score }), h('span', {}, `${r.meta.score}`))));
-  const copyScores = of('copyFeedback').filter((r) => Number.isFinite(r.meta?.score));
+  const copyScores = of('lesson', 'copyFeedback').filter((r) => Number.isFinite(r.meta?.score));
   const varyScores = of('varyScore').filter((r) => Number.isFinite(r.meta?.score));
   const times = [...recs, ...images].map((x) => x.createdAt);
   const flow = growth(project, recs);
@@ -73,23 +73,23 @@ export function buildReport(project, images, records) {
       h('ul', { class: 'rp-legend' },
         Object.values(AREA).map(([cls, label]) => h('li', { class: cls }, label)),
         h('li', {}, '네모 테두리 색이 그림의 출처예요')),
-      h('p', { class: 'rp-stats' }, `레퍼런스 ${refs.length}장 · AI 생성 ${aiCount}장 · 내 그림 ${mineCount}장 · 코치 피드백 ${recs.filter((r) => ['copyFeedback', 'drillCheck', 'varyScore', 'ownCheck'].includes(r.kind)).length}번`)),
-    (first && first !== last) && h('section', { class: 'rp-step' }, h('h2', {}, '처음과 지금', h('small', {}, '첫 모작 vs 가장 최근 모작')),
+      h('p', { class: 'rp-stats' }, `레퍼런스 ${refs.length}장 · AI 생성 ${aiCount}장 · 내 그림 ${mineCount}장 · 코치 피드백 ${recs.filter((r) => ['lesson', 'copyFeedback', 'drillCheck', 'varyScore', 'ownCheck'].includes(r.kind)).length}번`)),
+    (first && first !== last) && h('section', { class: 'rp-step' }, h('h2', {}, '처음과 지금', h('small', {}, '첫 연습 vs 가장 최근 연습')),
       h('div', { class: 'rp-figs' }, fig(imgsOf(first)[1], `처음 · ${fmtDate(first.createdAt)}${Number.isFinite(first.meta?.score) ? ` · ${first.meta.score}/10` : ''}`),
         fig(imgsOf(last)[1], `지금 · ${fmtDate(last.createdAt)}${Number.isFinite(last.meta?.score) ? ` · ${last.meta.score}/10` : ''}`))),
     flow && h('section', { class: 'rp-step' }, h('h2', {}, '수준 흐름', h('small', {}, '진단과 졸업 시험으로 잰 실력')), flow),
     (copyScores.length > 0 || varyScores.length > 0) && h('section', { class: 'rp-step' }, h('h2', {}, '점수 흐름', h('small', {}, '코치가 준 일치도 점수')),
-      trend('모작', copyScores), trend('변주', varyScores)),
+      trend('연습', copyScores), trend('변주', varyScores)),
 
     block(1, refs.length ? figs(refs.map((i, k) => fig(i, `${k + 1}`))) : empty()),
     block(2, project.styleSheet?.trim() ? h('div', { class: 'rp-sheet' }, md(project.styleSheet)) : empty('스타일 시트가 아직 없어요.')),
-    block(3, listOr(of('copyFeedback').map((r, i) => entry(r, { title: `모작 #${i + 1}`, pics: imgsOf(r), text: stripLines(r.text), fix: nextFix(r.text) }))),
-      fills.length > 0 && h('div', { class: 'rp-note' }, h('b', {}, 'AI가 채운 원본 '), figs(fills.map((i, k) => fig(i, `${k + 1}`))))),
-    block(4, listOr(of('drillAssign', 'drillCheck', 'practiceImage').filter((r) => r.step === 4).map((r) => entry(r, {
-      pics: imgsOf(r), text: r.kind === 'practiceImage' ? '' : r.text, title: r.kind === 'practiceImage' ? 'AI가 만든 연습 그림' : undefined })))),
-    block(5, listOr(of('varyRules', 'varyScore', 'practiceImage').filter((r) => r.step === 5).map((r) => entry(r, {
+    block(3, listOr(of('lesson', 'copyFeedback').map((r, i) => entry(r, { title: `${r.meta?.lessonId ? `레슨 ${r.meta.lessonId}` : '모작'} #${i + 1}`, pics: imgsOf(r), text: stripLines(r.text), fix: nextFix(r.text) }))),
+      fills.length > 0 && h('div', { class: 'rp-note' }, h('b', {}, 'AI가 채운 원본 '), figs(fills.map((i, k) => fig(i, `${k + 1}`)))),
+      of('drillAssign', 'drillCheck', 'practiceImage').filter((r) => r.step === 4 || (r.step === 3 && r.meta?.lessonId)).map((r) => entry(r, {
+        pics: imgsOf(r), text: r.kind === 'practiceImage' ? '' : r.text, title: r.kind === 'practiceImage' ? (r.meta?.sheet ? '앱이 그린 연습지' : 'AI가 만든 연습 그림') : r.kind === 'drillAssign' ? '미니 과제' : '미니 과제 결과' }))),
+    block(4, listOr(of('varyRules', 'varyScore', 'practiceImage').filter((r) => r.step === 5).map((r) => entry(r, {
       pics: imgsOf(r), text: r.kind === 'practiceImage' ? '' : r.kind === 'varyScore' ? stripLines(r.text) : r.text, title: r.kind === 'practiceImage' ? 'AI가 만든 소재 그림' : undefined })))),
-    block(6, project.mySheet?.trim() && h('div', { class: 'rp-sheet' }, h('b', {}, '내 스타일 시트'), md(project.mySheet)),
+    block(5, project.mySheet?.trim() && h('div', { class: 'rp-sheet' }, h('b', {}, '내 스타일 시트'), md(project.mySheet)),
       of('ownCheck').map((r, i) => entry(r, { title: `일관성 체크 #${i + 1}`, pics: imgsOf(r), text: r.text })),
       !project.mySheet?.trim() && !of('ownCheck').length && empty()));
 }
@@ -219,7 +219,7 @@ async function docView(id, kind) {
   const noWorks = kind === 'report' && graduationWorks(project, records).length === 0;
   return h('div', { class: 'stack' },
     h('div', { class: 'row report-bar' },
-      kind === 'report' ? h('a', { href: `#/project/${id}/6`, class: 'back' }, icon('arrow-left', { size: 16 }), '6단계로') : h('a', { href: `#/project/${id}/report`, class: 'back' }, icon('arrow-left', { size: 16 }), '성장 기록으로'),
+      kind === 'report' ? h('a', { href: `#/project/${id}/6`, class: 'back' }, icon('arrow-left', { size: 16 }), '5단계로') : h('a', { href: `#/project/${id}/report`, class: 'back' }, icon('arrow-left', { size: 16 }), '성장 기록으로'),
       kind === 'report' && h('button', { type: 'button', class: 'btn', id: 'to-portfolio', disabled: noWorks, title: noWorks ? '졸업 시험에 합격하면 열려요' : null, onclick: () => { location.hash = `#/project/${id}/portfolio`; } }, '졸업 작품집'),
       h('label', { class: 'report-size' }, h('span', { class: 'muted small' }, '그림 크기'), level), btn, status),
     build(project, images, records));

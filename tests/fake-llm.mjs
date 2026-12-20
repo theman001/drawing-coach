@@ -25,6 +25,8 @@ export function cannedReply(prompt) {
   if (/"안녕"이라고만/.test(prompt)) return '안녕';
   const fill = prompt.match(/서로 다른 레퍼런스 그림 (\d+)장의/);
   if (fill) return Array.from({ length: Number(fill[1]) }, (_, i) => `${i + 1}. A pastel storybook-style character study number ${i + 1}, thick outer contour, two-tone cel shading.`).join('\n');
+  if (/연습할 소재를 정해 줘/.test(prompt)) return '소재: 달걀 한 개\n적용할 그림체 규칙: 외곽선은 안쪽 선보다 1.5배 굵게\n과제: 달걀을 세 가지 각도로 그려 보기\n브러시 성격: 연필';
+  if (/난이도 기준 안에 있는지/.test(prompt)) return '판정: 적합'; // 레슨 연습 그림 난이도 점검: 기본은 적합
   if (/졸업 시험 원본|졸업 시험\(변주\)의 소재/.test(prompt))
     return '잘 따라 그렸어요. 계속 이대로!\n\n가장 먼저 고칠 점: 명암 단계를 또렷하게.\n\n- 선/형태: 7/10 — 안정적이에요\n- 비율: 7/10 — 좋아요\n- 명암: 6/10 — 단계가 흐려요\n- 색: 7/10 — 맞아요\n- 질감·브러시: 6/10 — 무난해요\n- 구도: 7/10 — 좋아요\n- 선 안정성: 7/10 — 떨림 없음\n- 형태 관찰: 7/10 — 좋아요\n- 비율 감각: 7/10 — 좋아요\n- 명암·색 이해: 6/10 — 대체로 맞아요';
   if (/수준을 재려고/.test(prompt))
@@ -33,6 +35,8 @@ export function cannedReply(prompt) {
   if (/이미지 지시문을 써 줘/.test(prompt)) return 'A pastel storybook-style hand study, thick outer contour, two-tone cel shading, plain background.';
   if (/분해해 줘/.test(prompt))
     return '| 항목 | 규칙 | 관찰 근거 |\n|---|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 | 머리카락 외곽 |\n| 비율 | 머리:몸 = 1:5 | 전신 컷 |\n| 명암 | 2단 셀 음영 | 얼굴 그림자 |\n| 색 | 채도 낮은 파스텔 | 배경 |\n| 질감·브러시 | 연필 질감 브러시 | 외곽선 끝 |\n| 구도·연출 | 인물은 화면 1/3 지점 | 대부분의 컷 |\n\n## 가장 먼저 익힐 규칙 3개\n1. 외곽선 굵기 차이\n2. 2단 셀 음영\n3. 1:5 비율';
+  if (/레슨 피드백을 부탁해/.test(prompt))
+    return '체크 1: ○ — 선이 한 번에 쭉 그어졌어요\n체크 2: △ — 끝이 조금 흔들려요\n체크 3: × — 굵기가 일정하지 않아요\n체크 4: 확인 못 함 — 그림에서 보이지 않아요\n\n**잘한 점**: 선 정리가 깔끔해요.\n**고칠 점**: 선 끝이 흔들려요. 손목을 고정해 보세요.\n\n**그림 실력 팁**: 선을 10분 그어 보세요.\n**Procreate 꿀팁**: 안정화를 조금 올려 보세요.\n\n점수: 6/10\n다음에 고칠 것: 외곽선만 1.5배 굵게.';
   if (/모작이야/.test(prompt))
     return '선 정리가 깔끔해요.\n\n1. **위치**: 왼쪽 눈\n   **차이**: 눈꼬리 각도가 낮아요\n   **고치는 법**: 눈꼬리를 10도 올려 보세요\n2. **위치**: 머리카락 외곽선\n   **차이**: 외곽선과 안쪽 선 굵기가 같아요\n   **고치는 법**: 외곽선만 브러시 크기 1.5배로\n\n**그림 실력 팁**: 굵기 2종 선을 10분 긋고 차이가 한눈에 보이면 성공이에요.\n**Procreate 꿀팁**: 브러시 스튜디오의 안정화로 선 떨림을 줄여 보세요.\n\n점수: 6/10\n다음에 고칠 것: 외곽선만 1.5배 굵게.';
   if (/연습 과제 3개/.test(prompt))

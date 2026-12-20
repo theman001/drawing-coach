@@ -1,5 +1,5 @@
 // 수준·점수 무결성: 진단으로 수준을 다시 굴리지 못하고, 같은 수준 고르기는 아무 일도 없고, 같은 그림 다시 받기는 한 장으로 센다.
-import { addConnection, createProject, makeImages, mockLLM, uploadRefs, expect, test } from './helpers.mjs';
+import { addConnection, createProject, makeImages, mockLLM, uploadRefs, expect, test, useRefPractice } from './helpers.mjs';
 
 const LABELS = ['선/형태', '비율', '명암', '색', '질감·브러시', '구도', '선 안정성', '형태 관찰', '비율 감각', '명암·색 이해'];
 const lines = (a, b) => LABELS.map((l, i) => `- ${l}: ${i < 6 ? a : b}/10`).join('\n');
@@ -51,11 +51,12 @@ test('첫 진단만 수준을 정하고, 수준 바꾸기는 같은 수준이면
   // 3단계: 같은 그림을 다시 받아도 코스 점수는 한 장
   await page.goto(`/#/project/${id}/3`);
   await page.setInputFiles('.dropzone input[type=file]', await makeImages(page, 1));
-  await page.getByRole('button', { name: '모작 피드백 받기' }).click();
-  await expect(page.locator('.record[data-kind=copyFeedback]')).toHaveCount(1);
+  await useRefPractice(page);
+  await page.getByRole('button', { name: '레슨 피드백 받기' }).click();
+  await expect(page.locator('.record[data-kind=lesson]')).toHaveCount(1);
   await expect(page.locator('.level-exam')).toContainText('코스 점수 최근 1장 평균 6.0점');
-  await page.locator('.record[data-kind=copyFeedback]').first().getByRole('button', { name: '다시 받기' }).click();
-  await expect(page.locator('.record[data-kind=copyFeedback]')).toHaveCount(2);
+  await page.locator('.record[data-kind=lesson]').first().getByRole('button', { name: '다시 받기' }).click();
+  await expect(page.locator('.record[data-kind=lesson]')).toHaveCount(2);
   await expect(page.locator('.level-exam')).toContainText('코스 점수 최근 1장 평균 6.0점');
   await expect(page.locator('.level-exam')).toContainText('응시 기준 8점 · 합격선 8점');
 });

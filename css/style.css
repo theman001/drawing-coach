@@ -578,3 +578,24 @@ details.adv summary { cursor: pointer; min-height: var(--touch); display: flex; 
 .exam-charts { margin-top: var(--sp-3); }
 .ch-line { fill: none; stroke: var(--c-accent); stroke-width: 2; stroke-linejoin: round; }
 .ch-mark { stroke: var(--c-ink-4); stroke-width: 1; stroke-dasharray: 4 3; }
+
+/* 수준별 레슨 (3단계) */
+.lesson-head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.lesson-head progress { flex: 1 1 160px; max-width: 280px; accent-color: var(--c-accent); }
+.lesson-list { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: var(--sp-1); }
+.lesson-row { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--touch); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface); color: var(--c-ink); font: inherit; text-align: left; cursor: pointer; }
+.lesson-row:hover { border-color: var(--c-line-strong); }
+.lesson-row.cur { border-color: var(--c-accent); background: var(--c-accent-softer); }
+.lesson-row.done .lesson-id { color: var(--c-ok-text); }
+.lesson-row.skipped { color: var(--c-ink-4); }
+.lesson-id { min-width: 2.2em; font-size: var(--fs-small); color: var(--c-accent); }
+.lesson-name { flex: 1 1 auto; }
+.lesson-checks { margin: 0 0 var(--sp-3); padding-left: 1.4em; color: var(--c-ink-2); }
+.tools-box { margin: var(--sp-4) 0; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface-sunken); }
+.check-chips { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
+.chip { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--c-surface-sunken); color: var(--c-ink-2); font-size: var(--fs-small); }
+.chip.o { background: var(--c-ok-soft); color: var(--c-ok-text); }
+.chip.m { background: var(--c-warn-soft); color: var(--c-warn-text); }
+.chip.x { background: var(--c-danger-soft); color: var(--c-danger); }
+.mini-task { margin-top: var(--sp-3); }
+.mini-task > summary { min-height: var(--touch); display: flex; align-items: center; cursor: pointer; }

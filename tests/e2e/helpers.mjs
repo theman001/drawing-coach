@@ -166,3 +166,23 @@ export const countRows = (page, store) =>
       req.onsuccess = () => { resolve(req.result); open.result.close(); };
     };
   }), store);
+
+/** 3단계 레슨: 이미지 모델이 있는 연결에서 AI 연습 그림 없이 레퍼런스로 연습하겠다고 펼친다 (옛 모작 흐름). */
+export const useRefPractice = (page) => page.locator('summary', { hasText: '레퍼런스 그림으로 연습' }).click();
+
+/** 3단계 레슨 목록에서 레슨을 고른다 (B1·B2는 앱이 그린 연습지만 쓰니, AI 연습 그림 테스트는 B3부터). */
+export const openLesson = (page, id) => page.locator('.lesson-row', { hasText: id }).click();
+
+/** 졸업 시험 응시 조건인 종합 레슨(B6·S6·A6)을 마친 걸로 저장한다 */
+export const finishLessons = async (page, id, lessonIds = ['B6', 'S6', 'A6']) => {
+  await page.evaluate(({ id, lessonIds }) => new Promise((ok, no) => {
+  indexedDB.open('drawing-coach').onsuccess = (e) => {
+    const t = e.target.result.transaction('projects', 'readwrite');
+    const s = t.objectStore('projects');
+    s.get(id).onsuccess = (g) => s.put({ ...g.target.result, lessons: { ...g.target.result.lessons, ...Object.fromEntries(lessonIds.map((l) => [l, { status: 'done', at: Date.now() }])) } });
+    t.oncomplete = ok;
+    t.onerror = no;
+  };
+}), { id, lessonIds });
+  await page.reload(); // 화면이 쥐고 있는 프로젝트 객체가 낡았으면 다음 저장이 덮어쓰니 다시 읽는다
+};

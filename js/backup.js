@@ -2,7 +2,8 @@
 // parseBackup is a trust boundary: it whitelists fields and accepts only data:image/ URLs.
 import { getAll } from './db.js';
 import { providerOf } from './llm.js';
-import { AXIS_KEYS, LEVEL_NAMES, METHODS } from './steps.js';
+import { SHEETS } from './sheets.js';
+import { AXIS_KEYS, BRUSHES, cleanText, LEVEL_NAMES, LESSONS, METHODS } from './steps.js';
 
 const blobToDataUrl = (blob) =>
   new Promise((resolve, reject) => {
@@ -57,6 +58,27 @@ function dataUrlToBlob(url) {
 }
 
 /** Validate + sanitize; returns rows per store, ready for db.replaceAll. Throws Error with a Korean message. */
+const LESSON_IDS = new Set(LESSONS.map((l) => l.id));
+/** 레슨 진행: 아는 레슨 id만, 상태는 done/skipped만. 코치가 채운 문구(plan)는 cleanText로 다시 거른다. */
+function lessons(v) {
+  const out = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const [lid, x] of Object.entries(v)) {
+    if (!LESSON_IDS.has(lid) || !x || typeof x !== 'object') continue;
+    const e = {};
+    if (x.status === 'done' || x.status === 'skipped') e.status = x.status;
+    if (Number.isFinite(x.tries)) e.tries = Math.min(99, Math.max(0, Math.floor(x.tries)));
+    if (Number.isFinite(x.at)) e.at = x.at;
+    if (x.plan && typeof x.plan === 'object') {
+      e.plan = {};
+      for (const k of ['subject', 'rule', 'task']) if (typeof x.plan[k] === 'string') e.plan[k] = cleanText(x.plan[k]);
+      if (Object.hasOwn(BRUSHES, x.plan.brush)) e.plan.brush = x.plan.brush;
+    }
+    out[lid] = e;
+  }
+  return out;
+}
+
 export function parseBackup(text) {
   let d;
   try { d = JSON.parse(text); } catch { fail('JSON 형식이 아니에요.'); }
@@ -90,6 +112,7 @@ export function parseBackup(text) {
     mySheet: str(p.mySheet),
     fillRefs: p.fillRefs === true,
     level: level(p.level),
+    lessons: lessons(p.lessons),
     done: Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n, p.done?.[n] === true])),
     createdAt: time(p.createdAt),
     updatedAt: time(p.updatedAt),
@@ -108,6 +131,10 @@ export function parseBackup(text) {
   const records = d.records.map((r) => {
     const meta = {};
     for (const k of ['subject', 'focus', 'originalId', 'assignmentId']) if (typeof r?.meta?.[k] === 'string') meta[k] = r.meta[k].slice(0, 200);
+    if (Object.hasOwn(SHEETS, r?.meta?.sheet)) meta.sheet = r.meta.sheet; // 앱이 그린 연습지 종류
+    if (LESSON_IDS.has(r?.meta?.lessonId)) meta.lessonId = r.meta.lessonId; // 레슨 id (아는 것만)
+    if (Number.isFinite(r?.meta?.attempt)) meta.attempt = Math.min(999, Math.max(1, Math.floor(r.meta.attempt)));
+    if (Array.isArray(r?.meta?.checks)) meta.checks = r.meta.checks.slice(0, 8).map((c) => (['o', 'm', 'x', 'n'].includes(c) ? c : null));
     if (Number.isFinite(r?.meta?.score)) meta.score = Math.min(10, Math.max(0, r.meta.score));
     if (r?.meta?.diag === true) meta.diag = true;
     if (r?.meta?.exam === true) meta.exam = true;

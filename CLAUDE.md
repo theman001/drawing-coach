@@ -1,6 +1,6 @@
 # 드로잉 코치 (Drawing Coach)
 
-AI 코치와 함께 좋아하는 그림체를 6단계(수집 → 해부 → 모작 → 드릴 → 변주 → 자기화)로 익히는 **정적 웹앱**.
+AI 코치와 함께 좋아하는 그림체를 5단계(수집 → 해부 → 연습(수준별 레슨) → 변주 → 자기화)로 익히는 **정적 웹앱**. 저장 단계 번호는 1~6 그대로이고(표시 번호 3·4·5 = 저장 3·5·6, 저장 4 드릴은 숨김) `STEPS[].no`가 화면에 보이는 번호다.
 주 사용 환경은 iPad Safari(Procreate에서 내보낸 그림 업로드)와 데스크톱 Chrome. UI 문구는 한국어, 친근하고 유쾌한 톤.
 
 ## 기술 제약 (어기지 말 것)
@@ -26,7 +26,8 @@ js/theme-init.js      화면 모드(light/dark) 저장값을 첫 그림 전에 h
 js/ui.js              h() DOM 헬퍼, toast, filePicker(드래그 앤 드롭), uid
 js/db.js              IndexedDB: connections / projects / images / records / meta
 js/llm.js             PROVIDERS(OpenAI·Gemini·xAI, 플랫폼마다 추론/이미지 생성 모델 목록) + callLLM(cfg, {system, text, images}, {onDelta, session}) + generateImage(cfg, {prompt}) + 오류 번역. Gemini(Interactions)·OpenAI·xAI(Responses) 연결은 코치 호출을 프로젝트마다 서버 대화 하나에 이어 간다(canSession, docs/spec.md 0.6.2)
-js/steps.js           ★ 6단계 정의, 코치 원칙, 시스템/사용자 프롬프트, 점수 파서, 수준(LEVELS)·진단 축(AXES) (한 파일에 모음)
+js/sheets.js          앱이 canvas로 그리는 연습지 5종 (선·형태·격자·명암·구도), PNG Blob
+js/steps.js           ★ 단계 정의, 수준별 레슨 22개(LESSONS),  코치 원칙, 시스템/사용자 프롬프트, 점수 파서, 수준(LEVELS)·진단 축(AXES) (한 파일에 모음)
 js/chart.js           실력 그래프: 인라인 SVG 레이더 차트 (라이브러리 없음, 색은 .ch-* 클래스의 토큰)
 js/markdown.js        AI 응답용 안전 마크다운 렌더러 (innerHTML은 여기서만)
 js/images.js          JPEG 변환(긴 변 1568px, 품질 0.9, 흰 배경), object URL 캐시, 라이트박스
@@ -105,4 +106,4 @@ npm start                       # http://127.0.0.1:4173 로 앱 실행
 - 한국어 줄바꿈은 `word-break: keep-all`.
 - UI 변경 후에는 1280 / 820 / 390 폭 스크린샷(라이트·다크)으로 확인한다 (`npm run smoke`).
 - 새 데이터 필드 없이 화면에서 계산하는 것: "다음에 고칠 것"은 코치 답장의 `다음에 고칠 것: …` 줄을 정규식으로 읽는다(화면은 `nextFix`, 프롬프트로 다시 보낼 때는 끝 세 줄만 좁게 읽는 `lastFixOf`), "재도전할 과제"는 과제 결과 확인 답장 끝 줄(`parseRetry`), "회차 N"은 `level.history` 길이 + 1(`roundLabel`), `#N` 번호는 만든 순서.
-- 늘어난 저장 필드는 넷뿐이다: `meta.lastBackupAt`(백업 경고용), 모작 피드백 기록의 `meta.method`(그린 방식, 트레이싱 할인에 쓴다), `project.session.turns`(대화 정리용, 세션은 백업에 넣지 않는다), 졸업 시험·시험 그림 기록의 `meta.part`(`'vary'`면 2부 변주, 없으면 1부 따라 그리기).
+- 늘어난 저장 필드: 아래 넷에 더해 레슨 개편으로 `project.lessons`(레슨 id → status·tries·at·plan{subject,rule,task,brush}), 레슨 기록 `kind: 'lesson'`의 `meta.lessonId·attempt·checks`, 연습지 기록의 `meta.sheet`가 있다(모두 `parseBackup`이 화이트리스트로 받는다. plan 글은 `cleanText`로 다시 거른다). 기존 넷: `meta.lastBackupAt`(백업 경고용), 모작 피드백 기록의 `meta.method`(그린 방식, 트레이싱 할인에 쓴다), `project.session.turns`(대화 정리용, 세션은 백업에 넣지 않는다), 졸업 시험·시험 그림 기록의 `meta.part`(`'vary'`면 2부 변주, 없으면 1부 따라 그리기).
