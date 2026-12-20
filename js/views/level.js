@@ -65,7 +65,7 @@ export function levelCard({ project, records, exam, step, onPick, onPromote, ref
       h('dt', {}, '그림체 기준'), h('dd', {}, def.style)),
     exam && !exam.top && h('div', { class: 'level-exam' },
       h('h3', {}, `졸업 시험 (${lv.current} → ${exam.to})`),
-      h('p', { class: 'small muted' }, `코스 점수 ${exam.course.n ? `최근 ${exam.course.n}장 평균 ${exam.course.avg.toFixed(1)}점` : '아직 없음'} · 응시 기준 ${exam.need}점 · 합격선 ${exam.line}점`),
+      h('p', { class: 'small muted' }, `코스 점수 ${exam.course.n ? `최근 ${exam.course.n}장 평균 ${exam.course.avg.toFixed(1)}점` : '아직 없음'} · 응시 기준 ${exam.need}점 · 합격선 ${exam.line}점 · 종합 레슨 ${exam.finalLesson.id} ${exam.finalLesson.done ? '완료' : '아직'}`),
       exam.pending
         ? h('div', { class: 'exam-pass' },
           h('p', {}, h('strong', {}, '합격했어요!'), ` ${exam.to} 수준으로 올라갈까요? 합격한 시험은 졸업 작품으로 남아요.`),
@@ -73,7 +73,7 @@ export function levelCard({ project, records, exam, step, onPick, onPromote, ref
         : exam.eligible
           ? (exam.parts.copy && 'vary' in exam.parts ? h('p', { class: 'small' }, '1부 따라 그리기에 합격했어요. ', step === 6 ? '아래에서 2부 변주 시험을 봐요.' : h('a', { href: `#/project/${project.id}/6` }, '5단계에서 2부 변주 시험 보기'))
             : step === 6 ? h('p', { class: 'small' }, '아래 "졸업 시험"에서 응시해요.') : h('p', { class: 'small' }, h('a', { href: `#/project/${project.id}/6` }, '5단계에서 졸업 시험 보기')))
-          : h('p', { class: 'small muted' }, '이 수준에서 레슨·변주 점수가 3장 쌓이고 평균이 기준에 닿으면 응시할 수 있어요.')),
+          : h('p', { class: 'small muted' }, '이 수준의 종합 레슨을 마치고, 레슨·변주 점수가 3장 쌓여 평균이 기준에 닿으면 응시할 수 있어요.')),
     judged && h('p', { class: 'level-scores mono' }, `${kindOf(now)} 재현도 ${judged.repro} · 기본기 ${judged.basic} · 종합 ${judged.overall}${traceNote(now.meta.method) ? ` (${traceNote(now.meta.method)})` : ''}`),
     now && radars(now, prev),
     all.length >= 3 && h('label', { class: 'check' },

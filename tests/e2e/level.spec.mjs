@@ -1,5 +1,5 @@
 import { cannedReply, TINY_PNG_B64 } from '../fake-llm.mjs';
-import { addConnection, createProject, makeImages, mockLLM, promptOf, systemOf, uploadRefs, expect, test, useRefPractice } from './helpers.mjs';
+import { addConnection, createProject, makeImages, mockLLM, promptOf, systemOf, uploadRefs, expect, test, useRefPractice, finishLessons } from './helpers.mjs';
 
 const SHEET = '| 항목 | 규칙 |\n|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 |';
 
@@ -221,7 +221,10 @@ test('졸업 시험: 점수가 쌓여야 응시 → 한 축 미달은 불합격 
   // 점수가 모자라면 응시 못 한다
   await page.goto(`/#/project/${id}/6`);
   await expect(exam).toContainText('기초 → 숙련 졸업 시험');
-  await expect(exam).toContainText('모작·변주 점수가 3장 더 필요해요');
+  await expect(exam).toContainText('종합 레슨 B6 기초 종합을 마쳐 주세요');
+  await expect(page.locator('.level-exam')).toContainText('종합 레슨 B6 아직');
+  await finishLessons(page, id);
+  await expect(exam).toContainText('레슨·변주 점수가 3장 더 필요해요');
   await expect(page.getByRole('button', { name: '시험 그림 만들기' })).toHaveCount(0);
   await expect(page.locator('.level-exam')).toContainText('응시 기준 6점');
 
@@ -299,7 +302,7 @@ test('졸업 시험: 점수가 쌓여야 응시 → 한 축 미달은 불합격 
   // 새 수준에서는 점수를 다시 쌓아야 한다. 완성에는 시험이 없다
   await page.goto(`/#/project/${id}/6`);
   await expect(exam).toContainText('숙련 → 응용 졸업 시험');
-  await expect(exam).toContainText('모작·변주 점수가 3장 더 필요해요');
+  await expect(exam).toContainText('레슨·변주 점수가 3장 더 필요해요'); // 종합 레슨은 위에서 이미 마쳤다
   await pick('완성');
   await expect(page.locator('.card', { hasText: '졸업 시험이 없어요' })).toBeVisible();
 });
@@ -307,6 +310,7 @@ test('졸업 시험: 점수가 쌓여야 응시 → 한 축 미달은 불합격 
 test('졸업 시험 2부 변주(숙련부터): 1부 합격 뒤 그림체 없는 소재 → 소재·레퍼런스·내 그림으로 채점 → 둘 다 합격해야 승급, 작품집에 두 부분', async ({ page }) => {
   const calls = await mockLLM(page);
   const id = await ready(page);
+  await finishLessons(page, id); // 졸업 시험 응시 조건: 종합 레슨 완료
   await page.selectOption('#level-pick', '숙련');
   await page.getByRole('button', { name: '수준 바꾸기' }).click();
   await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 숙련');
@@ -366,6 +370,7 @@ test('졸업 시험 2부 변주(숙련부터): 1부 합격 뒤 그림체 없는 
 test('수준을 모르면 졸업 시험 대신 안내만 보인다', async ({ page }) => {
   await mockLLM(page);
   const id = await ready(page);
+  await finishLessons(page, id); // 졸업 시험 응시 조건: 종합 레슨 완료
   await page.goto(`/#/project/${id}/6`);
   await expect(page.locator('.card', { hasText: '먼저 2단계에서 수준을 진단하거나' })).toBeVisible();
 });
@@ -373,6 +378,7 @@ test('수준을 모르면 졸업 시험 대신 안내만 보인다', async ({ pa
 test('졸업 작품집: 합격작이 없으면 버튼이 꺼지고, 합격하면(승급 전에도) 작품·점수·실력 상승 요약이 화면과 다운로드에 담긴다', async ({ page }) => {
   await mockLLM(page);
   const id = await ready(page);
+  await finishLessons(page, id); // 졸업 시험 응시 조건: 종합 레슨 완료
   await page.selectOption('#level-pick', '기초');
   await page.getByRole('button', { name: '수준 바꾸기' }).click();
   await expect(page.locator('.level-card h2')).toHaveText('현재 수준: 기초');
@@ -496,6 +502,7 @@ test('진단 그림 검수: 다시 그리기가 실패해도 처음 그림이 �
 test('그린 방식: 진단·시험 제출 때 고르고 프롬프트에 실리며, 트레이싱은 재현도 −2로 판정하고 태그가 붙는다 (기록·졸업 작품집·백업)', async ({ page }) => {
   const calls = await mockLLM(page);
   const id = await ready(page);
+  await finishLessons(page, id); // 졸업 시험 응시 조건: 종합 레슨 완료
 
   // 진단: 기본은 "옆에 띄워 보고 그림", 트레이싱을 고르면 프롬프트에 그 줄과 근거 약함 안내가 실린다
   await page.getByRole('button', { name: '진단 그림 만들기' }).click();

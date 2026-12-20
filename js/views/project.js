@@ -338,15 +338,17 @@ export async function projectView([id, stepStr], ctx) {
     const from = project.level.current;
     const two = 'vary' in st.parts;
     const head = [
-      h('p', { class: 'muted' }, `${from} → ${st.to} 졸업 시험이에요. ${two ? '1부는 시험 그림 따라 그리기, 2부는 그림체 없는 소재를 내 힘으로 이 그림체에 옮겨 그리는 변주예요. 둘 다 합격해야 올라가요. ' : ''}합격선은 종합 ${st.line}점(${st.to} 수준의 시작 점수)이고, 재현도·기본기 둘 다 ${st.line - 2}점 이상이어야 해요. 트레이싱으로 그리면 재현도에서 ${TRACE_PENALTY}점을 빼요. 코스 점수(이 수준에서 받은 모작·변주 점수 최근 3장 평균, 같은 그림은 한 장)가 ${st.need}점 이상인 동안에는 몇 번이든 다시 볼 수 있어요.`),
-      h('p', { class: 'small' }, `코스 점수: ${st.course.n ? `최근 ${st.course.n}장 평균 ${st.course.avg.toFixed(1)}점` : '아직 없어요'} (필요 ${st.need}점, 3장 이상)`),
+      h('p', { class: 'muted' }, `${from} → ${st.to} 졸업 시험이에요. ${two ? '1부는 시험 그림 따라 그리기, 2부는 그림체 없는 소재를 내 힘으로 이 그림체에 옮겨 그리는 변주예요. 둘 다 합격해야 올라가요. ' : ''}합격선은 종합 ${st.line}점(${st.to} 수준의 시작 점수)이고, 재현도·기본기 둘 다 ${st.line - 2}점 이상이어야 해요. 트레이싱으로 그리면 재현도에서 ${TRACE_PENALTY}점을 빼요. 종합 레슨(${st.finalLesson.id} ${st.finalLesson.title})을 마치고, 코스 점수(이 수준에서 받은 레슨·변주 점수 최근 3장 평균, 같은 그림은 한 장)가 ${st.need}점 이상인 동안에는 몇 번이든 다시 볼 수 있어요.`),
+      h('p', { class: 'small' }, `종합 레슨 ${st.finalLesson.id}: ${st.finalLesson.done ? '완료' : '아직'} · 코스 점수: ${st.course.n ? `최근 ${st.course.n}장 평균 ${st.course.avg.toFixed(1)}점` : '아직 없어요'} (필요 ${st.need}점, 3장 이상)`),
       two && h('p', { class: 'small', id: 'exam-parts' }, `1부 따라 그리기: ${st.parts.copy ? '합격' : '아직'} · 2부 변주: ${st.parts.vary ? '합격' : '아직'}`)];
     if (st.pending) return section('졸업 시험', ...head,
       h('div', { class: 'exam-pass' },
         h('p', {}, h('strong', {}, '합격했어요!'), ` ${st.to} 수준으로 올라갈까요? 지금 올라가지 않아도 합격한 시험은 졸업 작품으로 남아요.`),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: () => promote(st.pending) }, `${st.to} 수준으로 올라가기`))));
-    if (!st.eligible) return section('졸업 시험', ...head, h('p', { class: 'hint' }, st.course.n < 3
-      ? `모작·변주 점수가 ${3 - st.course.n}장 더 필요해요. (3단계 레슨 피드백, 4단계 일치도 채점)`
+    if (!st.eligible) return section('졸업 시험', ...head, h('p', { class: 'hint' }, !st.finalLesson.done
+      ? `3단계에서 종합 레슨 ${st.finalLesson.id} ${st.finalLesson.title}을 마쳐 주세요.`
+      : st.course.n < 3
+      ? `레슨·변주 점수가 ${3 - st.course.n}장 더 필요해요. (3단계 레슨 피드백, 4단계 일치도 채점)`
       : `평균이 ${st.need}점에 닿으면 응시할 수 있어요. 3·4단계에서 점수를 더 올려 봐요.`));
     const vary = two && !!st.parts.copy; // 1부에 붙었으면 2부
     const used = new Set(recs.filter((r) => r.kind === 'exam' && r.meta?.axes).map((r) => r.meta.originalId)); // 채점이 끝난 시험은 그 그림을 다시 못 쓴다 (다시 보려면 새 그림)

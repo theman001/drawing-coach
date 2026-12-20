@@ -134,3 +134,9 @@ test('백업: lessons의 __proto__·이상한 brush·checks를 버린다', () =>
   assert.equal(out.projects[0].lessons.B1.plan.brush, undefined);
   assert.deepEqual(out.records[0].meta.checks, [null, null, null, 'o']);
 });
+
+test('졸업 시험 그림: 다음 수준에 맞는 디테일 단계 문구가 실린다', () => {
+  assert.match(PROMPTS.practiceImageExam({ to: '숙련' }), /디테일 2단계/);
+  assert.match(PROMPTS.practiceImageExam({ to: '응용' }), /디테일 3단계/);
+  assert.match(PROMPTS.practiceImageExam({ to: '완성' }), /디테일 4단계/);
+});

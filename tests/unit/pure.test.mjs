@@ -376,7 +376,8 @@ test('examVerdict: 합격 = 종합이 합격선 이상 + 두 축 모두 합격�
 
 test('examState: 수준 없음 null, 완성 top, 점수 3장 평균이 합격선 이상이면 응시, 합격한 시험은 승급 전까지 pending', () => {
   const full = Object.fromEntries(AXIS_KEYS.map((k) => [k, 7]));
-  const lv = (over) => ({ level: { start: '기초', current: '기초', diagnosed: true, at: 100, history: [], ...over } });
+  const FIN = { B6: { status: 'done' }, S6: { status: 'done' }, A6: { status: 'done' } };
+  const lv = (over) => ({ lessons: FIN, level: { start: '기초', current: '기초', diagnosed: true, at: 100, history: [], ...over } });
   assert.equal(examState({}, []), null);
   assert.deepEqual(examState(lv({ current: '완성' }), []), { top: true });
   const few = [rec('copyFeedback', 8, 200), rec('varyScore', 8, 210)];
@@ -385,6 +386,8 @@ test('examState: 수준 없음 null, 완성 top, 점수 3장 평균이 합격선
   const st = examState(lv(), three);
   assert.deepEqual([st.to, st.line, st.need, st.course.n, st.eligible, st.pending], ['숙련', 4, 6, 3, true, null]); // 합격선 4, 응시 기준 6
   assert.equal(examState(lv({ current: '숙련' }), three).eligible, true); // 평균 7.33 ≥ 7
+  const noFinal = { ...lv(), lessons: { B6: { status: 'skipped' } } };
+  assert.deepEqual([examState(noFinal, three).eligible, examState(noFinal, three).finalLesson], [false, { id: 'B6', title: '기초 종합', done: false }]); // 점수가 닿아도 종합 레슨을 마쳐야 응시
   assert.equal(examState(lv({ current: '응용' }), three).eligible, false); // 8점 필요
   const pass = { id: 'e1', kind: 'exam', createdAt: 300, meta: { from: '기초', target: '숙련', axes: full } };
   assert.equal(examState(lv(), [...three, pass]).pending.id, 'e1');
@@ -462,7 +465,7 @@ test('examState 2부 변주: 기초는 따라 그리기만, 숙련·응용은 �
   const score = (id, at) => ({ id, kind: 'copyFeedback', createdAt: at, imageIds: [id], meta: { score: 9 } });
   const course = [score('s1', 11), score('s2', 12), score('s3', 13)];
   const exam = (id, from, target, at, part) => ({ id, kind: 'exam', createdAt: at, meta: { from, target, axes: axes(9), ...(part && { part }) } });
-  const p = (current) => ({ level: { start: '기초', current, at: 10, history: [] } });
+  const p = (current) => ({ lessons: { B6: { status: 'done' }, S6: { status: 'done' }, A6: { status: 'done' } }, level: { start: '기초', current, at: 10, history: [] } });
   assert.deepEqual(Object.keys(examState(p('기초'), course).parts), ['copy']);
   assert.equal(examState(p('기초'), [...course, exam('e1', '기초', '숙련', 20)]).pending.id, 'e1');
   const st = examState(p('숙련'), [...course, exam('e2', '숙련', '응용', 20)]);

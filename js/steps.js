@@ -583,6 +583,7 @@ ${axisAsk()}`,
   practiceImageExam: ({ to }) => `졸업 시험용 그림 한 장의 이미지 지시문을 써 줘. 이 그림은 "${to}" 수준 난이도여야 해: ${LEVELS.find((l) => l.name === to)?.exam ?? '중간 난이도'}.
 - 스타일 시트의 규칙(선, 비율, 명암, 색, 질감)이 한눈에 보이게 또렷이 드러내.
 - 학습자가 한 번 따라 그려 "${to}" 수준을 넘는지 보는 그림이야.
+- 디테일 기준(앱이 정한 값): ${DETAIL[EXAM_DETAIL[to]] ?? DETAIL[3]}
 ${SCORABLE}`,
 
   exam: ({ sheet, memo, from, to, method }) => `첫 번째 이미지는 졸업 시험 원본, 두 번째 이미지는 내 모작이야. "${from}" 수준을 마치고 다음 수준인 "${to}"에 도전하는 졸업 시험이야.${memoLine(memo)}${methodLine(method)}
@@ -725,6 +726,10 @@ export function judgeLevel(axes, method) {
 export const GRAD = { 기초: 4, 숙련: 6, 응용: 8 };
 /** 응시 자격 기준(코스 점수 평균). 현재 수준 → 점수. 초안이라 써 보며 조정한다. */
 export const ELIGIBLE = { 기초: 6, 숙련: 7, 응용: 8 };
+/** 졸업 시험 응시에 꼭 마쳐야 하는 그 수준의 종합 레슨 */
+export const FINAL_LESSON = { 기초: 'B6', 숙련: 'S6', 응용: 'A6' };
+/** 졸업 시험 그림의 디테일 단계: 다음 수준에 맞춘다 (기초→숙련 D2, 숙련→응용 D3, 응용→완성 D4) */
+export const EXAM_DETAIL = { 숙련: 2, 응용: 3, 완성: 4 };
 export const COURSE_RUNS = 3;
 /** 졸업 시험에 2부 변주까지 보는 수준(현재 수준). 기초→숙련은 선·비율·명암이라 따라 그리기로 잴 수 있고, 응용·완성이 요구하는 새 대상 관찰·자기화는 모작으로 못 잰다. */
 export const VARY_EXAM = ['숙련', '응용'];
@@ -774,7 +779,9 @@ export function examState(project, records) {
   const parts = Object.fromEntries(examParts(lv.current).map((p) => [p, passed(p)]));
   // 승급 기록(history.examId)은 따라 그리기 시험을 가리킨다. 변주 짝은 graduationWorks가 승급 시각으로 찾는다.
   const pending = Object.values(parts).every(Boolean) ? parts.copy : null;
-  return { to, line, need, course, eligible: course.n >= COURSE_RUNS && course.avg >= need, parts, pending };
+  const finalId = FINAL_LESSON[lv.current];
+  const finalDone = project.lessons?.[finalId]?.status === 'done'; // 종합 레슨을 마쳐야 응시할 수 있다
+  return { to, line, need, course, finalLesson: { id: finalId, title: lessonById(finalId)?.title ?? '', done: finalDone }, eligible: finalDone && course.n >= COURSE_RUNS && course.avg >= need, parts, pending };
 }
 
 /**

@@ -1,6 +1,6 @@
 ---
 name: edit-learning-step
-description: 드로잉 코치 6단계(수집·해부·모작·드릴·변주·자기화)의 안내문, 완료 기준, 권장 수치, 코치 원칙, AI 프롬프트를 고칠 때 쓰는 절차와 주의점. js/steps.js 수정 전에 읽는다.
+description: 드로잉 코치 5단계(수집·해부·연습(수준별 레슨)·변주·자기화)의 안내문, 완료 기준, 권장 수치, 코치 원칙, AI 프롬프트를 고칠 때 쓰는 절차와 주의점. js/steps.js 수정 전에 읽는다.
 ---
 
 # 학습 단계 수정하기
@@ -13,10 +13,12 @@ description: 드로잉 코치 6단계(수집·해부·모작·드릴·변주·�
 | 모든 단계 공통 코치 원칙 | `COACH_PRINCIPLES` |
 | 단계 제목·한 줄 설명·목표·할 일·완료 기준 문구 | `STEPS[n]`의 `title` `short` `goal` `todo` `criteria` (권장 수치 막대는 `meter`) |
 | 단계에서 AI가 맡는 역할(시스템 프롬프트에 들어감) | `STEPS[n].role` |
-| 완료 표시 옆 권장 수치 문구 | `STEPS[n].recommend(stats)` (`stats`: `copyCount`, `drillAssignCount`, `drillCheckCount`, `highScores`) |
+| 완료 표시 옆 권장 수치 문구 | `STEPS[n].recommend(stats)` (`stats`: `lessonDone`, `lessonTotal`, `highScores`) |
 | 어떤 기준 시트를 시스템 프롬프트에 넣을지 | `STEPS[n].sheet` (`'styleSheet'` 또는 `'mySheet'`) |
 | AI에게 보내는 사용자 메시지 | `PROMPTS.<kind>` |
-| 4단계 드릴이 참고하는 "피드백" 종류 | `FEEDBACK_KINDS` |
+| 미니 과제(드릴)가 참고하는 "피드백" 종류 | `FEEDBACK_KINDS` |
+| 레슨 22개(목표·체크 항목·Procreate 설정·디테일 단계) | `LESSONS`, 설정표 문구는 `tools` (수치는 초안이라 실제 Procreate로 확인) |
+| 레슨 피드백/소재 채우기/난이도 점검 | `PROMPTS.lesson` ↔ `parseLessonChecks`·`parseScore`·`lastFixOf`, `PROMPTS.lessonFill` ↔ `parseLessonFill`, `lessonCheckPrompt` ↔ `parseDifficulty` (AI 글은 `cleanText`로 거른 뒤에만 프롬프트에 다시 넣는다) |
 | 기록 카드의 배지 이름 | `KIND_LABEL` |
 | 5단계 점수 파싱 | `parseScore` |
 
@@ -49,5 +51,5 @@ npm run test:unit                              # parseScore, 시스템 프롬프
 npx playwright test tests/e2e/flow.spec.mjs    # 1~6단계 전체 흐름
 npm run smoke                                  # 화면에서 문구가 넘치지 않는지 (iPad/모바일 스크린샷)
 ```
-가짜 LLM(`tests/fake-llm.mjs`의 `cannedReply`)은 프롬프트의 특정 문구(예: "분해해 줘", "모작이야", "채점해 줘")로 답을 고른다.
+가짜 LLM(`tests/fake-llm.mjs`의 `cannedReply`)은 프롬프트의 특정 문구(예: "분해해 줘", "레슨 피드백을 부탁해", "연습할 소재를 정해 줘", "채점해 줘")로 답을 고른다.
 프롬프트 문구를 바꿨는데 e2e가 엉뚱한 답을 받는다면 `cannedReply`의 정규식도 맞춰 준다.

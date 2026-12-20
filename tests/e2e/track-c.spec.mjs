@@ -1,5 +1,5 @@
 // 진단·시험은 대화 밖에서 독립 채점, 해부도 대화 밖, 긴 대화는 SESSION_TURNS마다 새 대화로 정리, 문맥 초과는 새 대화로 한 번 복구.
-import { addConnection, createProject, makeImages, mockLLM, promptOf, systemOf, uploadRefs, expect, test } from './helpers.mjs';
+import { addConnection, createProject, makeImages, mockLLM, promptOf, systemOf, uploadRefs, expect, test, finishLessons } from './helpers.mjs';
 
 const SHEET = '| 항목 | 규칙 |\n|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 |';
 const seed = (page, rows) => page.evaluate((rows) => new Promise((ok, no) => {
@@ -35,6 +35,7 @@ test('진단·졸업 시험·해부는 대화 밖에서 한 번만 보내고(이
   const calls = await mockLLM(page);
   await addConnection(page, { provider: 'openai', imageModel: 'gpt-image-2.5-flare' });
   const id = await createProject(page, '독립 채점');
+  await finishLessons(page, id);
   await uploadRefs(page, id, 2);
 
   // 이어 가는 대화 하나를 먼저 만든다
