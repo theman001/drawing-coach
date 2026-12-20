@@ -1,4 +1,4 @@
-import { addConnection, countRows, createProject, KEY, mockLLM, promptOf, systemOf, uploadRefs, expect, test } from './helpers.mjs';
+import { addConnection, countRows, createProject, KEY, mockLLM, promptOf, systemOf, uploadRefs, expect, test, openLesson } from './helpers.mjs';
 
 const SHEET = '| 항목 | 규칙 |\n|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 |';
 const PNG_BRIEF = /A pastel storybook-style hand study/;
@@ -27,17 +27,22 @@ test('3단계 레슨: 연습 그림 만들기 → 호출 2번(지시문 → 이�
   await page.goto(`/#/project/${id}/3`);
   await expect(page.locator('.step-pill[aria-current=step] .step-title')).toHaveText('연습');
   const before = calls.length;
+  await openLesson(page, 'B3');
   await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
   await expect(card(page)).toHaveCount(1);
 
-  // 1) 지시문(추론 모델, 이미지 지시문용 시스템 프롬프트)  2) 이미지(이미지 모델)
-  expect(calls.length - before).toBe(2);
-  const [brief, draw] = calls.slice(before);
+  // 0) 레슨 소재 정하기(처음 한 번)  1) 지시문(추론 모델, 이미지 지시문용 시스템 프롬프트)  2) 이미지(이미지 모델)  3) 난이도 점검(비전)
+  expect(calls.length - before).toBe(4);
+  const [fill, brief, draw, check] = calls.slice(before);
+  expect(promptOf(fill.body)).toContain('연습할 소재를 정해 줘');
+  expect(systemOf(brief.body)).toContain('달걀 한 개'); // 정해진 소재가 지시문 요청에 실린다
+  expect(promptOf(check.body)).toContain('난이도 기준 안에 있는지');
+  expect(JSON.stringify(check.body)).toContain('data:image/');
   expect(brief.url).toContain('/chat/completions');
   expect(systemOf(brief.body)).toContain('이미지 지시문');
   expect(systemOf(brief.body)).toContain('외곽선은 안쪽 선보다 1.5배');
   expect(systemOf(brief.body)).not.toContain('그림을 생성하거나');
-  expect(promptOf(brief.body)).toContain('선 긋기'); // 레슨 제목
+  expect(promptOf(brief.body)).toContain('형태로 쪼개 보기'); // 레슨 제목
   expect(draw.url).toBe('https://api.openai.com/v1/images/generations');
   expect(draw.body.model).toBe('gpt-image-2.5-flare');
   expect(draw.body.prompt).toMatch(PNG_BRIEF);
@@ -56,10 +61,10 @@ test('3단계 레슨: 연습 그림 만들기 → 호출 2번(지시문 → 이�
   await page.goto(`/#/project/${id}/3`);
   await expect(page.locator('.step-pill').nth(2)).not.toHaveClass(/done/);
 
-  // 다시 만들기: 같은 입력으로 호출 2번, 새 기록
+  // 다시 만들기: 소재는 이미 정해졌으니 호출 3번(지시문·이미지·점검), 새 기록
   await page.getByRole('button', { name: /다시 만들기/ }).click();
   await expect(card(page)).toHaveCount(2);
-  expect(calls.length - before).toBe(4);
+  expect(calls.length - before).toBe(7);
 
   // 삭제하면 생성 이미지도 함께 지워진다 (레퍼런스 2장은 남는다)
   page.once('dialog', (d) => d.accept());
@@ -107,9 +112,10 @@ for (const [provider, imageModel, url, check] of [
     const id = await ready(page, { provider, imageModel });
     await page.goto(`/#/project/${id}/3`);
     const before = calls.length;
+    await openLesson(page, 'B3');
     await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
     await expect(card(page)).toHaveCount(1);
-    const draw = calls[before + 1];
+    const draw = calls[before + 2]; // 0 소재, 1 지시문, 2 이미지
     expect(draw.url).toBe(url);
     expect(JSON.stringify(draw)).not.toContain('"prompt":"undefined"');
     check(draw);
@@ -122,6 +128,7 @@ test('이미지 호출이 실패하면 기록도 이미지도 남지 않고, 오
   const id = await ready(page, { provider: 'openai' });
   await page.goto(`/#/project/${id}/3`);
   const [imagesBefore, recordsBefore] = [await countRows(page, 'images'), await countRows(page, 'records')];
+  await openLesson(page, 'B3');
   await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
   await expect(page.locator('.status.error')).toContainText('AI 서버가 잠깐 아픈가 봐요');
   expect(await page.locator('.status.error').textContent()).not.toContain(KEY);
@@ -137,6 +144,7 @@ test('이미지가 아닌 응답(SVG)은 버리고 저장하지 않는다', asyn
   const id = await ready(page, { provider: 'openai' });
   await page.goto(`/#/project/${id}/3`);
   const imagesBefore = await countRows(page, 'images');
+  await openLesson(page, 'B3');
   await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
   await expect(page.locator('.status.error')).toContainText('올바른 이미지');
   await expect(card(page)).toHaveCount(0);
@@ -156,6 +164,7 @@ test('이미지 모델이 비어 있는 연결(옛 연결·백업)은 호출 없
   }));
   await page.goto(`/#/project/${id}/3`);
   const before = calls.length;
+  await openLesson(page, 'B3');
   await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
   await expect(page.locator('.status.error')).toContainText('이미지 생성 모델');
   await expect(page.locator('.status.error a')).toHaveAttribute('href', '#/settings');

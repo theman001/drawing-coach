@@ -169,3 +169,6 @@ export const countRows = (page, store) =>
 
 /** 3단계 레슨: 이미지 모델이 있는 연결에서 AI 연습 그림 없이 레퍼런스로 연습하겠다고 펼친다 (옛 모작 흐름). */
 export const useRefPractice = (page) => page.locator('summary', { hasText: '레퍼런스 그림으로 연습' }).click();
+
+/** 3단계 레슨 목록에서 레슨을 고른다 (B1·B2는 앱이 그린 연습지만 쓰니, AI 연습 그림 테스트는 B3부터). */
+export const openLesson = (page, id) => page.locator('.lesson-row', { hasText: id }).click();

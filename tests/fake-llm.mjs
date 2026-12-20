@@ -25,6 +25,8 @@ export function cannedReply(prompt) {
   if (/"안녕"이라고만/.test(prompt)) return '안녕';
   const fill = prompt.match(/서로 다른 레퍼런스 그림 (\d+)장의/);
   if (fill) return Array.from({ length: Number(fill[1]) }, (_, i) => `${i + 1}. A pastel storybook-style character study number ${i + 1}, thick outer contour, two-tone cel shading.`).join('\n');
+  if (/연습할 소재를 정해 줘/.test(prompt)) return '소재: 달걀 한 개\n적용할 그림체 규칙: 외곽선은 안쪽 선보다 1.5배 굵게\n과제: 달걀을 세 가지 각도로 그려 보기\n브러시 성격: 연필';
+  if (/난이도 기준 안에 있는지/.test(prompt)) return '판정: 적합'; // 레슨 연습 그림 난이도 점검: 기본은 적합
   if (/졸업 시험 원본|졸업 시험\(변주\)의 소재/.test(prompt))
     return '잘 따라 그렸어요. 계속 이대로!\n\n가장 먼저 고칠 점: 명암 단계를 또렷하게.\n\n- 선/형태: 7/10 — 안정적이에요\n- 비율: 7/10 — 좋아요\n- 명암: 6/10 — 단계가 흐려요\n- 색: 7/10 — 맞아요\n- 질감·브러시: 6/10 — 무난해요\n- 구도: 7/10 — 좋아요\n- 선 안정성: 7/10 — 떨림 없음\n- 형태 관찰: 7/10 — 좋아요\n- 비율 감각: 7/10 — 좋아요\n- 명암·색 이해: 6/10 — 대체로 맞아요';
   if (/수준을 재려고/.test(prompt))

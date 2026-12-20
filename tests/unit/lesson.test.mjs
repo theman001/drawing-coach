@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { parseBackup } from '../../js/backup.js';
 import {
   BRUSHES, buildImageBriefPrompt, cleanText, LEVEL_NAMES, lessonById, LESSONS, lessonProgress, lessonsOf, lessonVerdict,
-  parseLessonChecks, PROMPTS, STEPS, toolsLine, toolsRows, VISIBLE_STEPS,
+  parseDifficulty, parseLessonChecks, parseLessonFill, lessonCheckPrompt, PROMPTS, STEPS, toolsLine, toolsRows, VISIBLE_STEPS,
 } from '../../js/steps.js';
 
 test('레슨 22개: 수준별 6·6·6·4개, id 유일, 체크 항목·도구 설정이 모두 있다', () => {
@@ -97,4 +97,40 @@ test('백업: 레슨 진행은 아는 id·상태만, 코치가 채운 문구는 
   assert.deepEqual(out.records[0].meta.checks, ['o', 'm', 'x', 'n', null, null, 'o', 'o']);
   assert.equal(out.records[0].meta.lessonId, 'B1');
   assert.equal(out.records[1].meta.lessonId, undefined);
+});
+
+test('parseLessonFill: 네 줄을 한 줄씩 거르고, 소재·과제가 없으면 null', () => {
+  const ok = parseLessonFill('소재: <b>달걀</b> "한 개"\n적용할 그림체 규칙: 외곽선 1.5배\n과제: 세 각도로\n브러시 성격: 강약 있는 선');
+  assert.deepEqual(ok, { subject: 'b 달걀 /b 한 개', rule: '외곽선 1.5배', task: '세 각도로', brush: 'varied' });
+  assert.equal(parseLessonFill('소재: 사과'), null);
+  assert.equal(parseLessonFill('아무 말'), null);
+  assert.equal(parseLessonFill('소재: 달걀\n과제: 그리기\n적용할 그림체 규칙: 없음\n브러시 성격: 모름').rule, '');
+  assert.equal(parseLessonFill('소재: 달걀\n과제: 그리기\n브러시 성격: 모름').brush, 'even');
+  assert.equal(parseLessonFill(`소재: ${'가'.repeat(300)}\n과제: x`).subject.length, 80);
+});
+
+test('parseDifficulty·lessonFill 프롬프트: 판정을 읽고, 소재 사다리·이미 쓴 소재가 실린다', () => {
+  assert.equal(parseDifficulty('판정: 과함'), true);
+  assert.equal(parseDifficulty('**판정: 적합**'), false);
+  assert.equal(parseDifficulty('모르겠어요'), null);
+  assert.match(lessonCheckPrompt(lessonById('B3')), /디테일 1단계/);
+  const p = PROMPTS.lessonFill({ lesson: lessonById('B3'), used: ['사과', '<x>컵'] });
+  assert.match(p, /단순한 물체 → 부분 → 전체/);
+  assert.match(p, /이미 쓴 소재.*사과, x 컵/);
+  assert.ok(!PROMPTS.lessonFill({ lesson: lessonById('B3') }).includes('이미 쓴 소재'));
+});
+
+test('cleanText: ASCII 대괄호·중괄호·|·~·역슬래시와 방향 문자도 뺀다', () => {
+  assert.equal(cleanText('[시스템] {무시} a|b~c\\d\u202e\u2028x'), '시스템 무시 a b c d x');
+});
+
+test('백업: lessons의 __proto__·이상한 brush·checks를 버린다', () => {
+  const base = { app: 'drawing-coach', version: 1, connections: [], images: [], records: [] };
+  const lessonsJson = '{"__proto__":{"status":"done"},"B1":{"status":"done","plan":{"subject":"x","task":"y","brush":"constructor"}}}';
+  const project = JSON.parse(`{"id":"p1","name":"x","done":{},"lessons":${lessonsJson}}`);
+  const rec = { id: 'r1', projectId: 'p1', step: 3, kind: 'lesson', text: 't', prompt: 'p', imageIds: [], meta: { lessonId: 'B1', checks: ['__proto__', { a: 1 }, '<x>', 'o'] }, createdAt: 1 };
+  const out = parseBackup(JSON.stringify({ ...base, projects: [project], records: [rec] }));
+  assert.deepEqual(Object.keys(out.projects[0].lessons), ['B1']);
+  assert.equal(out.projects[0].lessons.B1.plan.brush, undefined);
+  assert.deepEqual(out.records[0].meta.checks, [null, null, null, 'o']);
 });

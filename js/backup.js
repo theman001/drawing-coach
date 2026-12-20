@@ -2,6 +2,7 @@
 // parseBackup is a trust boundary: it whitelists fields and accepts only data:image/ URLs.
 import { getAll } from './db.js';
 import { providerOf } from './llm.js';
+import { SHEETS } from './sheets.js';
 import { AXIS_KEYS, BRUSHES, cleanText, LEVEL_NAMES, LESSONS, METHODS } from './steps.js';
 
 const blobToDataUrl = (blob) =>
@@ -130,6 +131,7 @@ export function parseBackup(text) {
   const records = d.records.map((r) => {
     const meta = {};
     for (const k of ['subject', 'focus', 'originalId', 'assignmentId']) if (typeof r?.meta?.[k] === 'string') meta[k] = r.meta[k].slice(0, 200);
+    if (Object.hasOwn(SHEETS, r?.meta?.sheet)) meta.sheet = r.meta.sheet; // 앱이 그린 연습지 종류
     if (LESSON_IDS.has(r?.meta?.lessonId)) meta.lessonId = r.meta.lessonId; // 레슨 id (아는 것만)
     if (Number.isFinite(r?.meta?.attempt)) meta.attempt = Math.min(999, Math.max(1, Math.floor(r.meta.attempt)));
     if (Array.isArray(r?.meta?.checks)) meta.checks = r.meta.checks.slice(0, 8).map((c) => (['o', 'm', 'x', 'n'].includes(c) ? c : null));

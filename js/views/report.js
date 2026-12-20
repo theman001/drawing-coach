@@ -86,7 +86,7 @@ export function buildReport(project, images, records) {
     block(3, listOr(of('lesson', 'copyFeedback').map((r, i) => entry(r, { title: `${r.meta?.lessonId ? `레슨 ${r.meta.lessonId}` : '모작'} #${i + 1}`, pics: imgsOf(r), text: stripLines(r.text), fix: nextFix(r.text) }))),
       fills.length > 0 && h('div', { class: 'rp-note' }, h('b', {}, 'AI가 채운 원본 '), figs(fills.map((i, k) => fig(i, `${k + 1}`)))),
       of('drillAssign', 'drillCheck', 'practiceImage').filter((r) => r.step === 4 || (r.step === 3 && r.meta?.lessonId)).map((r) => entry(r, {
-        pics: imgsOf(r), text: r.kind === 'practiceImage' ? '' : r.text, title: r.kind === 'practiceImage' ? 'AI가 만든 연습 그림' : r.kind === 'drillAssign' ? '미니 과제' : '미니 과제 결과' }))),
+        pics: imgsOf(r), text: r.kind === 'practiceImage' ? '' : r.text, title: r.kind === 'practiceImage' ? (r.meta?.sheet ? '앱이 그린 연습지' : 'AI가 만든 연습 그림') : r.kind === 'drillAssign' ? '미니 과제' : '미니 과제 결과' }))),
     block(4, listOr(of('varyRules', 'varyScore', 'practiceImage').filter((r) => r.step === 5).map((r) => entry(r, {
       pics: imgsOf(r), text: r.kind === 'practiceImage' ? '' : r.kind === 'varyScore' ? stripLines(r.text) : r.text, title: r.kind === 'practiceImage' ? 'AI가 만든 소재 그림' : undefined })))),
     block(5, project.mySheet?.trim() && h('div', { class: 'rp-sheet' }, h('b', {}, '내 스타일 시트'), md(project.mySheet)),

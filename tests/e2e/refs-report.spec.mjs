@@ -1,5 +1,5 @@
 // 레퍼런스 보충(모작 원본 5장 미만이면 AI가 채움)과 6단계 성장 기록(화면 + HTML 다운로드)
-import { addConnection, countRows, createProject, makeImages, mockLLM, uploadRefs, expect, test, useRefPractice } from './helpers.mjs';
+import { addConnection, countRows, createProject, makeImages, mockLLM, uploadRefs, expect, test, useRefPractice, openLesson } from './helpers.mjs';
 
 const SHEET = '| 항목 | 규칙 |\n|---|---|\n| 선/형태 | 외곽선은 안쪽 선보다 1.5배 굵게 |';
 
@@ -22,6 +22,7 @@ test('성장 기록: 영역(레퍼런스·AI 생성·내 그림)이 나뉘어 �
   await useRefPractice(page);
   await page.getByRole('button', { name: /레슨 피드백 받기/ }).click();
   await expect(page.locator('.record')).toHaveCount(1);
+  await openLesson(page, 'B3');
   await page.getByRole('button', { name: /연습 그림 만들기/ }).click(); // 같은 레슨 화면에서 AI 연습 그림도 한 장
   await expect(page.locator('.record[data-kind=practiceImage]')).toHaveCount(1);
   expect(calls.length).toBeGreaterThan(2);

@@ -3,7 +3,8 @@ import { icon } from '../icons.js';
 import { saveImages, thumb, imageUrl } from '../images.js';
 import { callLLM, canSession, generateImage, SESSION_DAYS, SESSION_KEEP, SESSION_TURNS } from '../llm.js';
 import { md } from '../markdown.js';
-import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examPart, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, lastFixOf, lessonById, lessonProgress, lessonsOf, lessonVerdict, perDrawing, scoreOf, TRACE_PENALTY, traceNote, toolsRows, KIND_LABEL, parseAxes, parseCheck, parseLessonChecks, parseRetry, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, stepFocus, stepOf, VISIBLE_STEPS } from '../steps.js';
+import { drawSheet, SHEETS } from '../sheets.js';
+import { METHOD_DEFAULT, METHODS, buildHistory, buildImageBriefPrompt, buildSystemPrompt, CHECK_MISS, CHECK_SYSTEM, checkPrompt, examPart, examState, examVerdict, FEEDBACK_KINDS, judgeLevel, lastFixOf, lessonById, lessonCheckPrompt, lessonProgress, lessonsOf, lessonVerdict, parseDifficulty, parseLessonFill, simplerHint, perDrawing, scoreOf, TRACE_PENALTY, traceNote, toolsRows, KIND_LABEL, parseAxes, parseCheck, parseLessonChecks, parseRetry, parseScore, PROCREATE_PREAMBLE, PROMPTS, redrawHint, stepFocus, stepOf, VISIBLE_STEPS } from '../steps.js';
 import { filePicker, fmtDate, fmtShort, h, section, toast, uid } from '../ui.js';
 import { levelCard, measured, radars } from './level.js';
 import { firstOpenStep, nextFix, roundLabel } from './projects.js';
@@ -117,7 +118,7 @@ export async function projectView([id, stepStr], ctx) {
     }
     const sendsImages = files.length + existing.length > 0;
     let painting = false; // draw: false while the brief is written, true while the image is painted
-    let phase = ''; // draw: '' → 'check' (진단·시험 그림이 채점에 쓸 근거를 갖췄는지 확인) → 'redraw' (모자라서 한 번 더)
+    let phase = ''; // draw: '' → 'fill'(레슨 소재 정하기) → 'check' (진단·시험 그림이 채점에 쓸 근거를 갖췄는지 확인) → 'redraw' (모자라서 한 번 더)
     const buttons = [...view.querySelectorAll('.ai-btn, .record-actions button')];
     buttons.forEach((b) => { b.disabled = true; });
     statusEl.className = 'status busy';
@@ -126,10 +127,10 @@ export async function projectView([id, stepStr], ctx) {
     let writing = false;
     const tick = () => {
       const s = Math.round((Date.now() - t0) / 1000);
-      const [noun, verb] = draw ? [drawWhat(meta), phase === 'check' ? '점검' : phase === 'redraw' ? '다시 생성' : '생성'] : AI_WORK[kind] || ['코치 답장', '작성'];
+      const [noun, verb] = draw ? [drawWhat(meta), phase === 'fill' ? '소재 정하기' : phase === 'check' ? '점검' : phase === 'redraw' ? '다시 생성' : '생성'] : AI_WORK[kind] || ['코치 답장', '작성'];
       aiSet('busy', `${noun} ${verb}중`, draw ? statusEl : records_, s); // 글 답장은 "이 단계의 AI 기록" 맨 위 임시 카드에 실시간으로 써진다. 그림은 진행 문구가 있는 카드
       statusEl.textContent = draw
-        ? (phase === 'check' ? `그림이 채점에 쓸 수 있는지 확인하는 중… ${s}초` : phase === 'redraw' ? `채점에 필요한 요소가 모자라 한 번 더 그리는 중… ${s}초 (최대 3분)`
+        ? (phase === 'fill' ? `이 레슨에서 그릴 소재를 정하는 중… ${s}초` : phase === 'check' ? (lesson ? `연습 그림 난이도를 확인하는 중… ${s}초` : `그림이 채점에 쓸 수 있는지 확인하는 중… ${s}초`) : phase === 'redraw' ? (lesson ? `연습 그림이 어려워 보여 더 단순하게 한 번 더 그리는 중… ${s}초 (최대 3분)` : `채점에 필요한 요소가 모자라 한 번 더 그리는 중… ${s}초 (최대 3분)`)
           : painting ? `그림을 그리는 중… ${s}초 (최대 3분)` : `코치가 그릴 장면을 구상하는 중… ${s}초`)
         : writing ? `코치가 답장을 쓰는 중… ${s}초` : `코치가 ${sendsImages ? '그림을 들여다보는' : '생각하는'} 중… ${s}초 (최대 3분)`;
     };
@@ -158,7 +159,17 @@ export async function projectView([id, stepStr], ctx) {
       let chatStart = 0; // when this project's current chat began (records before it are not history)
       let turns = 0; // successful turns in the chat nextChat belongs to
       if (draw) {
-        reply = await callLLM(conn, { system: buildImageBriefPrompt(project, n, lesson ? { lesson, plan: project.lessons?.[lesson.id]?.plan } : { neutral: n === 5 || meta.part === 'vary' }), text });
+        let plan = lesson && project.lessons?.[lesson.id]?.plan;
+        if (lesson && !plan) { // 레슨을 처음 열 때 한 번: 스타일 시트와 학습자 약점을 보고 소재·규칙·과제·브러시 성격을 정한다. 못 읽으면 레슨의 기본 소재를 쓴다
+          phase = 'fill';
+          tick();
+          const used = Object.values(project.lessons ?? {}).map((x) => x?.plan?.subject).filter(Boolean).slice(-12);
+          plan = await callLLM(conn, { system: buildSystemPrompt(project, n, { records: recs }), text: PROMPTS.lessonFill({ lesson, used }) }, { timeoutMs: 60_000 }).then(parseLessonFill, () => null);
+          if (plan) await save({ lessons: { ...project.lessons, [lesson.id]: { ...project.lessons?.[lesson.id], plan } } });
+          phase = '';
+        }
+        if (lesson) meta.subject = plan?.subject || lesson.subject;
+        reply = await callLLM(conn, { system: buildImageBriefPrompt(project, n, lesson ? { lesson, plan } : { neutral: n === 5 || meta.part === 'vary' }), text });
         painting = true;
         tick();
         let blob = await generateImage(conn, { prompt: reply.slice(0, 1500) });
@@ -170,6 +181,17 @@ export async function projectView([id, stepStr], ctx) {
             phase = 'redraw';
             tick();
             blob = await generateImage(conn, { prompt: reply.slice(0, 1300) + redrawHint(missing) }).catch(() => blob); // 다시 그리기가 실패하면 처음 그림을 쓴다
+          }
+          phase = '';
+        }
+        if (lesson) { // 레슨 난이도 점검: 기준보다 복잡하면 딱 한 번 더 단순하게 다시 그린다. 점검이나 다시 그리기가 실패하면 처음 그림을 쓴다
+          phase = 'check';
+          tick();
+          const tooHard = await callLLM(conn, { system: CHECK_SYSTEM, text: lessonCheckPrompt(lesson), images: [blob] }, { timeoutMs: 60_000 }).then(parseDifficulty, () => null);
+          if (tooHard) {
+            phase = 'redraw';
+            tick();
+            blob = await generateImage(conn, { prompt: reply.slice(0, 1300) + simplerHint }).catch(() => blob);
           }
           phase = '';
         }
@@ -464,8 +486,9 @@ export async function projectView([id, stepStr], ctx) {
       const retry = checked ? { assignment: checked, nums } : undefined;
       const feedbackTexts = recs.filter((r) => FEEDBACK_KINDS.includes(r.kind)).slice(0, 6).map((r) => r.text);
       const canDraw = !!curConn?.imageModel;
+      const sheetOnly = cur.d === 0; // D0: 앱이 그린 연습지만 쓴다 (AI 이미지가 아니라 요금도, 이미지 모델도 필요 없다)
       const chooser = originals.length ? refChooser({ type: 'radio', name: 'copy-original', list: originals }) : null;
-      const refBox = chooser && h('details', { class: 'ref-practice', open: !canDraw }, h('summary', {}, '레퍼런스 그림으로 연습하기 (이미지 요금 없이)'), h('p', { class: 'small muted' }, '내 레퍼런스 중 한 장을 골라 따라 그려요. 난이도는 레슨에 맞춰져 있지 않아요.'), chooser.el);
+      const refBox = chooser && h('details', { class: 'ref-practice', open: !canDraw && !practice && !sheetOnly }, h('summary', {}, '레퍼런스 그림으로 연습하기 (이미지 요금 없이)'), h('p', { class: 'small muted' }, '내 레퍼런스 중 한 장을 골라 따라 그려요. 난이도는 레슨에 맞춰져 있지 않아요.'), chooser.el);
       const picker = filePicker({ multiple: false, label: '내 그림을 고르거나 끌어다 놓으세요' });
       const memo = memoBox('lesson-memo');
       const method = methodPick('lesson-method');
@@ -482,9 +505,18 @@ export async function projectView([id, stepStr], ctx) {
         toast(status === 'done' ? `${cur.title} 레슨 완료! 수고했어요.` : status === 'skipped' ? `${cur.title} 레슨을 건너뛰었어요. 나중에 돌아올 수 있어요.` : '레슨을 다시 열었어요.', 'success');
         ctx.refresh();
       };
+      const makeSheet = async () => {
+        try {
+          const blob = await drawSheet(cur.sheet);
+          const [img] = await saveImages([new File([blob], 'sheet.png', { type: 'image/png' })], { projectId: id, step: n, kind: 'gen' });
+          await put('records', { id: uid(), projectId: id, step: n, kind: 'practiceImage', text: `앱이 그린 연습지: ${SHEETS[cur.sheet]}`, prompt: '', imageIds: [img.id], meta: { lessonId: cur.id, sheet: cur.sheet }, model: '앱이 그림', createdAt: Date.now() });
+          toast('연습지를 만들었어요', 'success');
+          ctx.refresh();
+        } catch (e) { toast(`연습지를 만들지 못했어요: ${e.message}`, 'warn'); }
+      };
       const draw = (easier) => runAI({ kind: 'practiceImage', draw: true, lesson: cur, text: PROMPTS.practiceImageLesson({ lesson: cur, retryEasier: easier }), meta: { lessonId: cur.id, ...(easier && { easier: true }) } });
       const sendFeedback = () => {
-        const useRef = !canDraw || refBox?.open; // 이미지 모델이 없거나, 레퍼런스로 연습을 펼쳤으면 레퍼런스에서 고른다
+        const useRef = refBox?.open; // 레퍼런스로 연습을 펼쳤으면 레퍼런스에서 고르고, 아니면 이 레슨의 연습 그림·연습지를 쓴다
         const original = useRef ? chooser?.selected()[0] : practice;
         if (!original) return toast(useRef ? '연습할 그림을 골라 주세요.' : '먼저 연습 그림을 만들어 주세요.', 'warn');
         if (!picker.files.length) return toast('내 그림을 올려 주세요.', 'warn');
@@ -507,6 +539,7 @@ export async function projectView([id, stepStr], ctx) {
               h('span', { class: 'lesson-min muted small' }, `${l.min}분`)))))),
         section(`${cur.id} ${cur.title}`,
           h('p', { class: 'muted' }, cur.goal),
+          plan?.subject && h('p', { class: 'small' }, h('strong', {}, '이번 소재 '), plan.subject, plan.task && [h('strong', {}, ' · 과제 '), plan.task], plan.rule && [h('strong', {}, ' · 적용할 규칙 '), plan.rule]),
           h('h3', {}, '체크 항목'),
           h('ol', { class: 'lesson-checks' }, cur.checks.map((c) => h('li', {}, c))),
           h('div', { class: 'tools-box' },
@@ -514,12 +547,16 @@ export async function projectView([id, stepStr], ctx) {
             h('dl', { class: 'kv' }, toolsRows(cur, plan).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
           stOf(cur) === 'done' && h('p', { class: 'ok-line' }, icon('check', { size: 16 }), '완료한 레슨이에요. 더 연습하고 싶으면 새 연습 그림으로 다시 해도 돼요.'),
           h('h3', {}, '① 연습 그림'),
-          !canDraw && h('p', { class: 'muted' }, '이 연결에는 이미지 생성 모델이 없어요. 아래에서 레퍼런스 중에서 연습할 그림을 고르거나, 설정에서 이미지 모델을 골라 주세요.'),
+          !canDraw && !sheetOnly && h('p', { class: 'muted' }, '이 연결에는 이미지 생성 모델이 없어요. 아래에서 레퍼런스 중에서 연습할 그림을 고르거나, 설정에서 이미지 모델을 골라 주세요.'),
           practice && h('div', { class: 'thumbs' }, thumb(practice, '레슨 연습 그림')),
-          h('div', { class: 'row' },
-            aiBtn(practice ? '새 연습 그림 받기' : '연습 그림 만들기', () => draw(false), !practice),
-            practice && aiBtn('너무 어려워요 (더 단순하게)', () => draw(true), false)),
-          h('p', { class: 'small muted' }, '이미지 모델 요금이 들어요. 누를 때만 만들어요. 레슨의 난이도에 맞게 단순하게 그려요.'),
+          sheetOnly
+            ? [h('div', { class: 'row' }, h('button', { type: 'button', class: `btn${practice ? '' : ' primary'}`, id: 'make-sheet', onclick: makeSheet }, practice ? '새 연습지 만들기' : '연습지 만들기')),
+               h('p', { class: 'small muted' }, `앱이 직접 그리는 ${SHEETS[cur.sheet]}예요. 요금이 들지 않고, 연한 밑그림 위에 따라 그리거나 옆에 띄워 두고 그려요.`)]
+            : [h('div', { class: 'row' },
+                aiBtn(practice ? '새 연습 그림 받기' : '연습 그림 만들기', () => draw(false), !practice),
+                practice && aiBtn('너무 어려워요 (더 단순하게)', () => draw(true), false),
+                cur.sheet && h('button', { type: 'button', class: 'btn', id: 'make-sheet', onclick: makeSheet }, `${SHEETS[cur.sheet]} 받기 (무료)`)),
+               h('p', { class: 'small muted' }, '이미지 모델 요금이 들어요. 누를 때만 만들어요. 레슨의 난이도에 맞게 단순하게 그려요.')],
           lessonDrawStatus,
           refBox || (!canDraw && needRefs()),
           lastFix && h('p', { class: 'small muted' }, `지난번 고칠 것: ${lastFix} — 이번 피드백에서 고쳤는지 먼저 봐 줘요.`),
@@ -667,7 +704,7 @@ export async function projectView([id, stepStr], ctx) {
     return h('article', { class: 'record', 'data-kind': r.kind },
       h('header', { class: 'record-head' },
         h('span', { class: 'badge accent' }, KIND_LABEL[r.kind] || r.kind, FEEDBACK_KINDS.includes(r.kind) && ` #${numOf(r)}`),
-        r.kind === 'practiceImage' && h('span', { class: 'badge' }, r.meta?.diag ? '진단 그림' : r.meta?.part === 'vary' ? '시험 소재' : r.meta?.exam ? '시험 그림' : r.meta?.lessonId ? '레슨 그림' : 'AI 생성'),
+        r.kind === 'practiceImage' && h('span', { class: 'badge' }, r.meta?.diag ? '진단 그림' : r.meta?.part === 'vary' ? '시험 소재' : r.meta?.exam ? '시험 그림' : r.meta?.sheet ? '연습지' : r.meta?.lessonId ? '레슨 그림' : 'AI 생성'),
         r.kind === 'exam' && examPart(r) === 'vary' && h('span', { class: 'badge soft' }, '변주'),
         verdict && h('span', { class: `badge ${verdict.pass ? 'ok' : 'warn'}` }, verdict.pass ? '합격' : '불합격'),
         (r.kind === 'exam' || r.kind === 'diagnosis') && r.meta?.method === 'trace' && h('span', { class: 'badge soft', title: METHODS.trace }, '트레이싱'),
@@ -681,8 +718,10 @@ export async function projectView([id, stepStr], ctx) {
       Number.isFinite(score) && h('p', { class: 'score-big' }, h('strong', {}, score), h('span', {}, '/ 10')),
       Number.isFinite(score) && traced && (r.kind === 'copyFeedback' || r.kind === 'lesson' || r.kind === 'varyScore') && h('p', { class: 'small muted' }, `트레이싱이라 코스 점수에는 ${scoreOf(r)}점으로 들어가요.`),
       r.kind === 'practiceImage'
-        ? [h('p', { class: 'muted small' }, 'AI가 만든 그림이에요. 따라 그리는 재료로만 쓰고, 그림체는 레퍼런스와 스타일 시트를 기준으로 봐요.'),
-           h('details', { class: 'brief' }, h('summary', {}, '이미지 지시문 보기'), md(r.text))]
+        ? (r.meta?.sheet
+          ? h('p', { class: 'muted small' }, '앱이 직접 그린 연습지예요. 따라 그리는 재료로 써요.')
+          : [h('p', { class: 'muted small' }, 'AI가 만든 그림이에요. 따라 그리는 재료로만 쓰고, 그림체는 레퍼런스와 스타일 시트를 기준으로 봐요.'),
+             h('details', { class: 'brief' }, h('summary', {}, '이미지 지시문 보기'), md(r.text))])
         : body(r),
       r.kind === 'exam' && (verdict
         ? [h('p', { class: 'small muted' }, `종합 ${verdict.overall} (합격선 ${verdict.line}) · 재현도 ${verdict.repro} · 기본기 ${verdict.basic}${traced ? ` (${traced})` : ''}${verdict.reason ? ` — ${verdict.reason}` : ''}`),

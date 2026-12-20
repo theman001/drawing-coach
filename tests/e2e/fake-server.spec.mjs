@@ -1,6 +1,6 @@
 // Real network round trip against tests/fake-llm.mjs (FAKE_LLM_PORT, default 4174): exercises the browser's
 // CORS preflight for Authorization / x-goog-api-key, which page.route skips.
-import { addConnection, createProject, expect, test, uploadRefs } from './helpers.mjs';
+import { addConnection, createProject, expect, test, uploadRefs, openLesson } from './helpers.mjs';
 
 const FAKE = `http://127.0.0.1:${Number(process.env.FAKE_LLM_PORT) || 4174}`;
 for (const [provider, baseUrl] of [['openai', `${FAKE}/v1`], ['gemini', `${FAKE}/v1beta`]]) {
@@ -19,6 +19,7 @@ for (const [provider, baseUrl] of [['openai', `${FAKE}/v1`], ['gemini', `${FAKE}
     const id = await createProject(page, '왕복');
     await uploadRefs(page, id, 1);
     await page.goto(`/#/project/${id}/3`);
+    await openLesson(page, 'B3');
     await page.getByRole('button', { name: /연습 그림 만들기/ }).click();
     const card = page.locator('.record[data-kind=practiceImage]');
     await expect(card).toHaveCount(1);
